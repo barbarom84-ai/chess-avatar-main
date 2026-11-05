@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import type { ActivePvpGame } from "@/hooks/useOpenPvpLobbies";
-import { playChessMoveSound } from "@/lib/chess-sound";
+import { playChessMoveSound, type SoundPackId } from "@/lib/chess-sound";
 
 type GameSnapshot = {
   moveCount: number;
@@ -27,6 +27,7 @@ type UsePvpMultiGameNotificationsOptions = {
   labels: PvpMultiGameNotificationLabels;
   onSwitchGame: (gameId: string) => void;
   soundEnabled?: boolean;
+  soundPack?: SoundPackId;
 };
 
 async function fetchGameStatus(gameId: string): Promise<{
@@ -70,6 +71,7 @@ export function usePvpMultiGameNotifications({
   labels,
   onSwitchGame,
   soundEnabled = true,
+  soundPack,
 }: UsePvpMultiGameNotificationsOptions) {
   const snapshotsRef = useRef<Map<string, GameSnapshot>>(new Map());
   const notifiedEndedRef = useRef<Set<string>>(new Set());
@@ -119,7 +121,7 @@ export function usePvpMultiGameNotifications({
         if (opponentJustMoved && !notifiedMoveRef.current.has(notifyKey)) {
           notifiedMoveRef.current.add(notifyKey);
           const name = opponentName ?? labels.anonymousPlayer;
-          if (soundEnabled) playChessMoveSound();
+          if (soundEnabled) playChessMoveSound(soundPack);
           toast.info(labels.opponentMoved.replace("{name}", name), {
             duration: 12_000,
             action: {
@@ -145,5 +147,6 @@ export function usePvpMultiGameNotifications({
     labels,
     onSwitchGame,
     soundEnabled,
+    soundPack,
   ]);
 }

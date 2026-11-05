@@ -10,6 +10,7 @@ import {
 import { chessForPvpClockAuthority } from "@/lib/pvp-clock-sync";
 import { getPvpClockDisplayMs } from "@/lib/pvp-clock";
 import { playClockLowTimeWarning } from "@/lib/chess-sound";
+import { useChessboardSettings } from "@/contexts/ChessboardSettingsContext";
 import type { Language } from "@/lib/i18n";
 
 const LOW_TIME_MS = 20_000;
@@ -33,6 +34,8 @@ export function usePvpClockDisplay({
   const [blackLow, setBlackLow] = useState(false);
   const warnedWhiteRef = useRef(false);
   const warnedBlackRef = useRef(false);
+  const { settings } = useChessboardSettings();
+  const soundPack = settings.pieceSet.soundPack;
 
   const showClocks =
     (game.clock_mode === "timed" || game.clock_mode === "correspondence") &&
@@ -90,7 +93,7 @@ export function usePvpClockDisplay({
         setLow(true);
         if (!correspondence && !warnedRef.current) {
           warnedRef.current = true;
-          playClockLowTimeWarning();
+          playClockLowTimeWarning(soundPack);
         }
       } else {
         setLow(false);
@@ -102,7 +105,7 @@ export function usePvpClockDisplay({
 
     updateSide(whiteMs, active === "w", myRole === "white", warnedWhiteRef, setWhiteLow);
     updateSide(blackMs, active === "b", myRole === "black", warnedBlackRef, setBlackLow);
-  }, [showClocks, whiteMs, blackMs, active, myRole, correspondence, moveBudgetMs]);
+  }, [showClocks, whiteMs, blackMs, active, myRole, correspondence, moveBudgetMs, soundPack]);
 
   const formatMs = (ms: number, side: "w" | "b", isActive: boolean) => {
     if (!showClocks) return "—";

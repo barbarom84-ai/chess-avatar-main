@@ -308,7 +308,11 @@ export default function ChessboardSettingsModal({ open, onOpenChange }: Chessboa
                             <img
                               src={`${settings.pieceSet.path}/${cell.piece}.${settings.pieceSet.ext}`}
                               alt={cell.piece}
-                              className="w-[85%] h-[85%] object-contain"
+                              className="object-contain"
+                              style={{
+                                width: `${settings.pieceSet.squareFill ?? 85}%`,
+                                height: `${settings.pieceSet.squareFill ?? 85}%`,
+                              }}
                             />
                           </div>
                         ))}

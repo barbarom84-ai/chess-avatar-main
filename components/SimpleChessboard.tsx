@@ -563,7 +563,7 @@ export default function SimpleChessboard({
 
                 {piece && (
                   <div
-                    className={`w-[80%] h-[80%] relative ${
+                    className={`relative ${
                       isBoardDragging
                         ? ""
                         : "transition-transform transition-opacity"
@@ -581,6 +581,8 @@ export default function SimpleChessboard({
                           : ""
                     }`}
                     style={{
+                      width: `${pieceSet.squareFill ?? 80}%`,
+                      height: `${pieceSet.squareFill ?? 80}%`,
                       // Without this, a finger drag scrolls the page and the browser cancels the pointer.
                       touchAction: onDrop ? "none" : undefined,
                       transitionDuration: isBoardDragging ? undefined : animDur,

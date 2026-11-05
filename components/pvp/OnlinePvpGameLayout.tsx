@@ -286,12 +286,13 @@ export default function OnlinePvpGameLayout({
         : `takeback-${g.takeback_offered_by}`;
     if (!key || lastRequestSoundKeyRef.current === key) return;
     lastRequestSoundKeyRef.current = key;
-    if (settings.soundEnabled) playPvpRequestSound();
+    if (settings.soundEnabled) playPvpRequestSound(settings.pieceSet.soundPack);
   }, [
     incomingRequest,
     g.draw_offered_by,
     g.takeback_offered_by,
     settings.soundEnabled,
+    settings.pieceSet.soundPack,
   ]);
 
   const bannerLabels = requestBannerLabels ?? {

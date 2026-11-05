@@ -73,9 +73,11 @@ function mergeGameRow(game: PvpGameRow, patch: Partial<PvpGameRow>): PvpGameRow 
 export function useOnlineGame(gameId: string | null, userId: string | null) {
   const { settings } = useChessboardSettings();
   const soundEnabledRef = useRef(settings.soundEnabled);
+  const soundPackRef = useRef(settings.pieceSet.soundPack);
   useEffect(() => {
     soundEnabledRef.current = settings.soundEnabled;
-  }, [settings.soundEnabled]);
+    soundPackRef.current = settings.pieceSet.soundPack;
+  }, [settings.soundEnabled, settings.pieceSet.soundPack]);
 
   const [state, setState] = useState<OnlineGameState>({
     game: null,
@@ -348,7 +350,7 @@ export function useOnlineGame(gameId: string | null, userId: string | null) {
             markOpponentSeen();
           }
           if (soundEnabledRef.current && row.played_by && row.played_by !== userId) {
-            playChessMoveSound();
+            playChessMoveSound(soundPackRef.current);
           }
           setState((s) => {
             if (!row?.ply || !s.game) {
@@ -649,7 +651,7 @@ export function useOnlineGame(gameId: string | null, userId: string | null) {
       }
 
       setPendingUci(validation.uci);
-      if (soundEnabledRef.current) playChessMoveSound();
+      if (soundEnabledRef.current) playChessMoveSound(soundPackRef.current);
 
       if (!browserOnline) {
         enqueuePendingPvpMove(gameId, validation.uci);

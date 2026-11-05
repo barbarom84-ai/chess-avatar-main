@@ -152,6 +152,7 @@ export default function OnlinePvpPage() {
     labels: multiGameLabels,
     onSwitchGame: handleSwitchGame,
     soundEnabled: settings.soundEnabled,
+    soundPack: settings.pieceSet.soundPack,
   });
 
   const opponentUserId = useMemo(() => {

@@ -278,7 +278,7 @@ export default function PlayableChessboard({
   ]);
 
   const playMoveSoundIfEnabled = () => {
-    if (boardUiSettings.soundEnabled) playChessMoveSound();
+    if (boardUiSettings.soundEnabled) playChessMoveSound(boardUiSettings.pieceSet.soundPack);
   };
 
   const reviewPositionChess = useMemo(() => {

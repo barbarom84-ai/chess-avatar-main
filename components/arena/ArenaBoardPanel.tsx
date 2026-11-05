@@ -95,16 +95,17 @@ export default function ArenaBoardPanel({
   const total = view.history.length;
   const { settings: boardSettings, updateSettings } = useChessboardSettings();
   const soundOn = boardSettings.soundEnabled;
+  const soundPack = boardSettings.pieceSet.soundPack;
 
   const soundedPlyRef = useRef(total);
   useEffect(() => {
     const prev = soundedPlyRef.current;
     soundedPlyRef.current = total;
     if (!soundOn || total <= prev) return;
-    if (view.outcome) playChessGameEndSound();
-    else if (/[+#]$/.test(view.sans[total - 1] ?? "")) playChessCheckSound();
-    else playChessMoveSound();
-  }, [total, soundOn, view.outcome, view.sans]);
+    if (view.outcome) playChessGameEndSound(soundPack);
+    else if (/[+#]$/.test(view.sans[total - 1] ?? "")) playChessCheckSound(soundPack);
+    else playChessMoveSound(soundPack);
+  }, [total, soundOn, soundPack, view.outcome, view.sans]);
 
   // Starting a game brings the whole board (both clocks) into view.
   const boardColumnRef = useRef<HTMLDivElement>(null);

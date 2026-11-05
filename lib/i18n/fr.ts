@@ -2555,7 +2555,7 @@ export const fr = {
       allBoardThemes: "Tous les thèmes d'échiquier",
       themesCount: "8 thèmes couleur au lieu de 1",
       exclusivePieceSets: "Sets de pièces exclusifs",
-      pieceSetsDetail: "Fire & Ice, Earth & Stone",
+      pieceSetsDetail: "Fire & Ice, Earth & Stone, Constellation, Encre & Jade, Abysse, Horlogerie",
       unlimitedProfiles: "Profils illimités",
       profilesLimit: "Au lieu de 3 profils maximum",
       fullGameReview: "Analyse complète",

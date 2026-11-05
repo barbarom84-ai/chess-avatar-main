@@ -2546,7 +2546,7 @@ export const en = {
       allBoardThemes: "All board themes",
       themesCount: "8 color themes instead of 1",
       exclusivePieceSets: "Exclusive piece sets",
-      pieceSetsDetail: "Fire & Ice, Earth & Stone",
+      pieceSetsDetail: "Fire & Ice, Earth & Stone, Constellation, Ink & Jade, Abyss, Clockwork",
       unlimitedProfiles: "Unlimited profiles",
       profilesLimit: "Instead of max 3 profiles",
       fullGameReview: "Full game review",

@@ -13,6 +13,7 @@ import {
   boardScaleCssVar,
   clampBoardScalePercent,
 } from "@/lib/board-scale";
+import type { SoundPackId } from "@/lib/chess-sound";
 
 const STORAGE_KEY = 'chessboard-settings';
 
@@ -39,6 +40,10 @@ export interface PieceSet {
   description?: string; // Description courte pour l'UI
   descriptionEn?: string;
   premium?: boolean; // Requires premium to use
+  /** Profil sonore joué quand ce set est sélectionné. */
+  soundPack?: SoundPackId;
+  /** Part de la case occupée par la pièce, en %. Défaut 80 sur l'échiquier. */
+  squareFill?: number;
 }
 
 export type NavIconTheme = "android" | "pieces";
@@ -202,6 +207,58 @@ export const BOARD_THEMES: BoardThemeWithPremium[] = [
     legalMoveEmpty: 'rgb(34 211 238)',
     legalMoveCapture: 'rgb(244 63 94)',
   },
+  {
+    id: 'constellation',
+    name: 'Constellation',
+    nameEn: 'Constellation',
+    premium: true,
+    lightSquare: '#d5deee',
+    darkSquare: '#243044',
+    selectedSquare: '#22d3ee',
+    lastMoveLight: '#fde68a',
+    lastMoveDark: '#b45309',
+    legalMoveEmpty: 'rgb(34 211 238)',
+    legalMoveCapture: 'rgb(244 63 94)',
+  },
+  {
+    id: 'encre-jade',
+    name: 'Encre & Jade',
+    nameEn: 'Ink & Jade',
+    premium: true,
+    lightSquare: '#f4f0e6',
+    darkSquare: '#2f6f5e',
+    selectedSquare: '#c4a35a',
+    lastMoveLight: '#e7d7a8',
+    lastMoveDark: '#1f4d40',
+    legalMoveEmpty: 'rgb(196 163 90)',
+    legalMoveCapture: 'rgb(185 28 28)',
+  },
+  {
+    id: 'abysse',
+    name: 'Abysse',
+    nameEn: 'Abyss',
+    premium: true,
+    lightSquare: '#d7f3ec',
+    darkSquare: '#0f4c5c',
+    selectedSquare: '#14b8a6',
+    lastMoveLight: '#99f6e4',
+    lastMoveDark: '#115e59',
+    legalMoveEmpty: 'rgb(45 212 191)',
+    legalMoveCapture: 'rgb(251 113 133)',
+  },
+  {
+    id: 'horlogerie',
+    name: 'Horlogerie',
+    nameEn: 'Clockwork',
+    premium: true,
+    lightSquare: '#f3e6c8',
+    darkSquare: '#4a3b2a',
+    selectedSquare: '#d4a017',
+    lastMoveLight: '#f6e7a8',
+    lastMoveDark: '#7c5a28',
+    legalMoveEmpty: 'rgb(212 160 23)',
+    legalMoveCapture: 'rgb(185 28 28)',
+  },
 ];
 
 // Sets de pièces disponibles
@@ -255,6 +312,54 @@ export const PIECE_SETS: PieceSet[] = [
     description: 'Design élégant et raffiné',
     descriptionEn: 'Elegant and refined design',
     premium: true,
+  },
+  {
+    id: 'constellation',
+    name: 'Constellation',
+    nameEn: 'Constellation',
+    path: '/pieces/constellation',
+    ext: 'png',
+    description: 'Armure orbitale, argent et ambre',
+    descriptionEn: 'Orbital armor, silver and amber',
+    premium: true,
+    soundPack: 'constellation',
+    squareFill: 96,
+  },
+  {
+    id: 'encre-jade',
+    name: 'Encre & Jade',
+    nameEn: 'Ink & Jade',
+    path: '/pieces/encre-jade',
+    ext: 'png',
+    description: "Traits d'encre et filets d'or",
+    descriptionEn: 'Ink strokes and gold fillets',
+    premium: true,
+    soundPack: 'encre-jade',
+    squareFill: 96,
+  },
+  {
+    id: 'abysse',
+    name: 'Abysse',
+    nameEn: 'Abyss',
+    path: '/pieces/abysse',
+    ext: 'png',
+    description: 'Nacre, corail et lueurs',
+    descriptionEn: 'Pearl, coral, and glow',
+    premium: true,
+    soundPack: 'abysse',
+    squareFill: 96,
+  },
+  {
+    id: 'horlogerie',
+    name: 'Horlogerie',
+    nameEn: 'Clockwork',
+    path: '/pieces/horlogerie',
+    ext: 'png',
+    description: 'Rouages de laiton et émail',
+    descriptionEn: 'Brass gears and enamel',
+    premium: true,
+    soundPack: 'horlogerie',
+    squareFill: 96,
   },
   {
     id: 'cburnett',
