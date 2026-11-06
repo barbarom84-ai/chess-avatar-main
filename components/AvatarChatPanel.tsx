@@ -524,13 +524,13 @@ export default function AvatarChatPanel({
       ) : null}
       </div>
 
-      <div className={variant === "review" ? "shrink-0" : undefined}>
+      <div className={variant === "review" ? "min-w-0 max-w-full shrink-0" : undefined}>
         {variant !== "review" && (
         <p className="text-[11px] uppercase tracking-wide text-slate-500 mb-1">
           {t.avatarChat.suggestionsLabel}
         </p>
         )}
-        <div className={cn("flex gap-1.5", variant === "review" ? "overflow-x-auto flex-nowrap pb-0.5" : "flex-wrap")}>
+        <div className={cn("flex gap-1.5", variant === "review" ? "min-w-0 max-w-full overflow-x-auto flex-nowrap pb-0.5" : "flex-wrap")}>
           {suggestions.map((q) => (
             <button
               key={q}
@@ -656,12 +656,12 @@ export default function AvatarChatPanel({
 
   if (variant === "review") {
     return (
-      <div className="flex flex-col gap-1.5 flex-1 min-h-0 h-full">
+      <div className="flex h-full min-h-0 min-w-0 w-full flex-1 flex-col gap-1.5">
         <div className="shrink-0 flex flex-wrap items-center gap-2">
           {identity}
           {headerActions}
         </div>
-        <div className="flex flex-col gap-1.5 flex-1 min-h-0">{thread}</div>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1.5">{thread}</div>
       </div>
     );
   }

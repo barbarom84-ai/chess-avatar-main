@@ -22,11 +22,15 @@ export function boardScaleCssVar(percent: number): string {
  * the absolute board max (otherwise min(100%, maxToken*scale) stays at 100%
  * for the whole 75–140% range).
  *
- * Formula: min(100%, 100%*scale, token*scale)
+ * 100cqh and 84vh stop a 140% scale from growing past a short column or a 1080p
+ * screen. The 3.5rem keeps the scale handle, which sits under the board, inside
+ * that height.
+ *
+ * Formula: min(100%, 100cqh - 3.5rem, 84vh, 100%*scale, token*scale)
  */
 export function scaledBoardMaxWidthExpr(maxTokenOrExpr: string): string {
   const expr = maxTokenOrExpr.trim();
-  return `min(100%, calc(100% * var(--board-scale, 1)), calc((${expr}) * var(--board-scale, 1)))`;
+  return `min(100%, calc(100cqh - 3.5rem), 84vh, calc(100% * var(--board-scale, 1)), calc((${expr}) * var(--board-scale, 1)))`;
 }
 
 /**

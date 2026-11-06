@@ -1046,7 +1046,7 @@ export default function GameReviewer({
       )}>
       {/* LEFT — Opening dossier, then the move list */}
       {uiPrefs.moves || uiPrefs.openingBrief ? (
-      <div className="order-3 lg:order-1 flex flex-col gap-1.5 lg:min-h-0 lg:h-full">
+      <div className="order-2 flex min-w-0 flex-col gap-1.5 lg:order-1 lg:min-h-0 lg:h-full">
         {uiPrefs.openingBrief ? (
           <ReviewOpeningBrief
             brief={openingBrief}
@@ -1077,7 +1077,7 @@ export default function GameReviewer({
             </div>
           </CardHeader>
           <CardContent className="p-2 pt-0 flex-1 min-h-0 overflow-hidden">
-            <ScrollArea className="h-[40vh] lg:h-full pr-2">
+            <ScrollArea className="h-48 pr-2 lg:h-full">
               <MovesList
                 parsed={parsed}
                 moves={effectiveMoves}
@@ -1105,7 +1105,8 @@ export default function GameReviewer({
       ) : null}
 
       {/* CENTER — Board + move detail */}
-      <div className="order-1 lg:order-2 flex flex-col gap-1.5 lg:min-h-0 lg:h-full lg:overflow-hidden">
+      <div className="order-1 flex min-w-0 flex-col gap-1.5 lg:order-2 lg:min-h-0 lg:h-full lg:overflow-hidden max-lg:landscape:grid max-lg:landscape:grid-cols-[minmax(0,min(46dvh,70vw))_minmax(0,1fr)] max-lg:landscape:items-start">
+        <div className="order-1 max-lg:landscape:col-start-2">
         <EvaluationBar
           evaluation={evalForBar}
           compact
@@ -1116,7 +1117,8 @@ export default function GameReviewer({
               : undefined
           }
         />
-        <div className="flex items-stretch gap-1">
+        </div>
+        <div className="order-5 flex flex-col gap-1 lg:order-2 sm:flex-row sm:items-stretch max-lg:landscape:col-start-2">
           <div className="min-w-0 flex-1">
             <PositionTopLines
               fen={displayedFen}
@@ -1140,20 +1142,22 @@ export default function GameReviewer({
                 const san = topLines.lines[0]?.san;
                 if (san) onPlaySans([san]);
               }}
-              className="h-auto shrink-0 border-cyan-500/40 px-2 text-[11px] text-cyan-200 hover:bg-cyan-500/10"
+              className="h-8 w-full shrink-0 border-cyan-500/40 px-2 text-[11px] text-cyan-200 hover:bg-cyan-500/10 sm:h-auto sm:w-auto"
               title={t.review.engineMove.play}
             >
               {t.review.engineMove.play}
             </Button>
           ) : null}
         </div>
+        <div className="order-6 lg:order-3 max-lg:landscape:col-start-2">
         <ReviewOpeningExplorer
           fen={displayedFen}
           disabled={boardLocked}
           onPlaySan={(san) => onPlaySans([san])}
         />
+        </div>
 
-        <div className="relative z-0 flex-1 min-h-[220px] lg:min-h-0 w-full [container-type:size] flex items-center justify-center overflow-hidden">
+        <div className="relative z-0 order-2 flex w-full items-center justify-center overflow-hidden max-lg:landscape:col-start-1 max-lg:landscape:row-span-6 lg:order-4 lg:min-h-0 lg:flex-1 lg:[container-type:size]">
           <SimpleChessboard
             position={boardFen}
             onDrop={onBoardDrop}
@@ -1165,6 +1169,7 @@ export default function GameReviewer({
         </div>
 
         {triedNode && playedSan ? (
+          <div className="order-7 lg:order-5 max-lg:landscape:col-start-2">
           <ReviewTrialBanner
             triedSan={triedNode.san}
             playedSan={playedSan}
@@ -1189,7 +1194,9 @@ export default function GameReviewer({
                 : null
             }
           />
+          </div>
         ) : null}
+        <div className="order-4 lg:order-6 max-lg:landscape:col-start-2">
         <ReviewLineToolbar
           inVariation={inVariation}
           canUndo={canGoBack}
@@ -1217,17 +1224,19 @@ export default function GameReviewer({
             setVariationTree((tree) => annotateAt(tree, cursor, { comment }));
           }}
         />
+        </div>
 
-        <div className="relative z-20 flex flex-wrap items-center justify-center gap-1 shrink-0">
+        <div className="relative z-20 order-3 flex shrink-0 flex-nowrap items-center justify-center gap-1 overflow-x-auto lg:order-7 max-lg:landscape:col-start-2 max-lg:landscape:justify-start">
           <Button
             size="sm"
             variant="outline"
             onClick={flipBoard}
             className="h-8 px-2 border-purple-500/40 bg-purple-500/10 text-purple-200 hover:bg-purple-500/20"
             title={t.review.flipBoard}
+            aria-label={t.review.flipBoard}
           >
-            <RotateCw className="h-3.5 w-3.5 mr-1" />
-            {t.review.flipShort}
+            <RotateCw className="h-3.5 w-3.5 sm:mr-1" />
+            <span className="hidden sm:inline">{t.review.flipShort}</span>
           </Button>
           <Button
             size="sm"
@@ -1235,10 +1244,11 @@ export default function GameReviewer({
             onClick={sandbox ? resetSandbox : goStart}
             className="h-8 px-2 hover:bg-slate-800"
             title={sandbox ? t.review.sandbox.reset : t.review.start}
+            aria-label={sandbox ? t.review.sandbox.reset : t.review.start}
           >
             <RotateCcw className="h-3.5 w-3.5" />
             {sandbox ? (
-              <span className="ml-1 text-[11px]">{t.review.sandbox.reset}</span>
+              <span className="ml-1 hidden text-[11px] sm:inline">{t.review.sandbox.reset}</span>
             ) : null}
           </Button>
           <Button
@@ -1297,7 +1307,7 @@ export default function GameReviewer({
       </div>
 
       {/* RIGHT — compact digest + chat as the main panel */}
-      <div className="order-2 lg:order-3 flex flex-col gap-1.5 lg:min-h-0 lg:h-full lg:overflow-hidden">
+      <div className="order-3 flex min-w-0 flex-col gap-1.5 lg:order-3 lg:min-h-0 lg:h-full lg:overflow-hidden">
         {!sandbox && (effectiveStatus === "done" || uiPrefs.summary || uiPrefs.keyMoments) ? (
         <div className="shrink-0 space-y-1">
           {effectiveStatus === "done" && (

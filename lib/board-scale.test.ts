@@ -35,7 +35,7 @@ describe("boardScaleCssVar", () => {
 describe("scaledBoardMaxWidthExpr", () => {
   it("includes parent-relative scale so shrink works in narrow columns", () => {
     expect(scaledBoardMaxWidthExpr("var(--board-max-arena)")).toBe(
-      "min(100%, calc(100% * var(--board-scale, 1)), calc((var(--board-max-arena)) * var(--board-scale, 1)))"
+      "min(100%, calc(100cqh - 3.5rem), 84vh, calc(100% * var(--board-scale, 1)), calc((var(--board-max-arena)) * var(--board-scale, 1)))"
     );
   });
 });
@@ -43,7 +43,7 @@ describe("scaledBoardMaxWidthExpr", () => {
 describe("resolveScaledBoardMaxWidth", () => {
   it("scales explicit layout formulas", () => {
     expect(resolveScaledBoardMaxWidth("min(96vw, 84vh, 820px)")).toBe(
-      "min(100%, calc(100% * var(--board-scale, 1)), calc((min(96vw, 84vh, 820px)) * var(--board-scale, 1)))"
+      "min(100%, calc(100cqh - 3.5rem), 84vh, calc(100% * var(--board-scale, 1)), calc((min(96vw, 84vh, 820px)) * var(--board-scale, 1)))"
     );
   });
 
@@ -61,7 +61,7 @@ describe("resolveScaledBoardMaxWidth", () => {
 
   it("uses the default CSS token when no override is provided", () => {
     expect(resolveScaledBoardMaxWidth(undefined)).toBe(
-      "min(100%, calc(100% * var(--board-scale, 1)), calc((var(--board-max-default)) * var(--board-scale, 1)))"
+      "min(100%, calc(100cqh - 3.5rem), 84vh, calc(100% * var(--board-scale, 1)), calc((var(--board-max-default)) * var(--board-scale, 1)))"
     );
   });
 });

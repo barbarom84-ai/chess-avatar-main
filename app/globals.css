@@ -181,11 +181,15 @@ nextjs-portal {
  * Board frames: include `100% * --board-scale` so shrink works when the parent
  * is already narrower than --board-max-* (otherwise min(100%, max*scale) stays
  * glued to 100% for the whole 75–140% range and only the % badge moves).
+ * 100cqh and 84vh stop a 140% scale from growing past a short column or a 1080p screen.
+ * The 3.5rem leaves room for the scale handle under the board.
  */
 .chessboard-frame {
   width: 100%;
   max-width: min(
     100%,
+    calc(100cqh - 3.5rem),
+    84vh,
     calc(100% * var(--board-scale)),
     calc(var(--board-max-default) * var(--board-scale))
   );
@@ -196,6 +200,8 @@ nextjs-portal {
 .chessboard-frame--puzzle {
   max-width: min(
     100%,
+    calc(100cqh - 3.5rem),
+    84vh,
     calc(100% * var(--board-scale)),
     calc(var(--board-max-puzzle) * var(--board-scale))
   );
@@ -204,6 +210,8 @@ nextjs-portal {
 .chessboard-frame--lesson {
   max-width: min(
     100%,
+    calc(100cqh - 3.5rem),
+    84vh,
     calc(100% * var(--board-scale)),
     calc(var(--board-max-lesson) * var(--board-scale))
   );
@@ -212,6 +220,8 @@ nextjs-portal {
 .chessboard-frame--md {
   max-width: min(
     100%,
+    calc(100cqh - 3.5rem),
+    84vh,
     calc(100% * var(--board-scale)),
     calc(var(--board-max-md) * var(--board-scale))
   );
@@ -220,6 +230,8 @@ nextjs-portal {
 .chessboard-frame--pvp {
   max-width: min(
     100%,
+    calc(100cqh - 3.5rem),
+    84vh,
     calc(100% * var(--board-scale)),
     calc(var(--board-max-pvp) * var(--board-scale))
   );
@@ -248,7 +260,7 @@ nextjs-portal {
    * Scale changes real size: shrink and grow both track --board-max-arena,
    * capped at 100% so the board never covers Matchup.
    */
-  width: min(100%, calc(var(--board-max-arena) * var(--board-scale)));
+  width: min(100%, calc(100cqh - 3.5rem), 84vh, calc(var(--board-max-arena) * var(--board-scale)));
   max-width: 100%;
   justify-self: center;
   overflow: visible;

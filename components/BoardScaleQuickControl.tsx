@@ -114,13 +114,13 @@ export default function BoardScaleQuickControl() {
 
   return (
     <div
-      className="pointer-events-auto absolute top-full right-0 z-40 mt-1.5 flex flex-col items-end gap-1"
+      className="pointer-events-auto absolute bottom-1 right-0 z-40"
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
     >
       {(dragging || percent !== BOARD_SCALE_DEFAULT_PERCENT) && (
         <span
-          className="select-none rounded bg-slate-950/95 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-cyan-200/95 shadow-md ring-1 ring-cyan-500/30"
+          className="absolute bottom-full right-0 mb-0.5 select-none rounded bg-slate-950/95 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-cyan-200/95 shadow-md ring-1 ring-cyan-500/30"
           aria-live="polite"
         >
           {percent}%

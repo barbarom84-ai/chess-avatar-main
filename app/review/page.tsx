@@ -122,9 +122,9 @@ function ReviewContent() {
       <div className="w-full max-w-[1920px] mx-auto flex flex-col gap-1 lg:h-full min-h-0">
         <div className="flex items-center gap-2 shrink-0">
           <Link href="/games">
-            <Button variant="ghost" size="sm" className="text-cyan-300 hover:text-cyan-100 h-7 px-2">
-              <ArrowLeft className="mr-1.5 h-4 w-4" />
-              {t.backToHome}
+            <Button variant="ghost" size="sm" className="text-cyan-300 hover:text-cyan-100 h-7 px-2" aria-label={t.backToHome}>
+              <ArrowLeft className="h-4 w-4 sm:mr-1.5" />
+              <span className="hidden sm:inline">{t.backToHome}</span>
             </Button>
           </Link>
           <h1 className="text-sm md:text-base font-bold text-cyan-400 truncate">

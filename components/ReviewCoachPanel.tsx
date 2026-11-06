@@ -264,7 +264,7 @@ export function ReviewCoachSidebar({
   } = useReviewCoach();
 
   return (
-    <div className="space-y-1.5">
+    <div className="min-w-0 space-y-1.5">
       <div className="flex items-center gap-2">
         <Label className="sr-only">{t.review.coach.pickerLabel}</Label>
         <select
