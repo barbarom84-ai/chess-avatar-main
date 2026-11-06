@@ -4,6 +4,8 @@ export const REVIEW_UI_PREF_KEYS = [
   "keyMoments",
   "evalGraph",
   "coachAnalysis",
+  "engineMove",
+  "openingBrief",
 ] as const;
 
 export type ReviewUiPrefKey = (typeof REVIEW_UI_PREF_KEYS)[number];
@@ -15,6 +17,8 @@ export const DEFAULT_REVIEW_UI_PREFS: ReviewUiPrefs = {
   keyMoments: true,
   evalGraph: false,
   coachAnalysis: true,
+  engineMove: true,
+  openingBrief: true,
 };
 
 const STORAGE_KEY = "chess-avatar.review.uiPanels";

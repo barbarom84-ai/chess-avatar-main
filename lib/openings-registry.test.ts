@@ -6,6 +6,7 @@ import {
   findBestOpeningByPrefix,
   findCompletedOpening,
   isStrictBookPly,
+  openingBriefAt,
   setPartitionOpeningsForTests,
 } from "./openings-registry";
 import type { Opening } from "./openings-library";
@@ -24,17 +25,17 @@ const italianLine: Opening = {
   tags: ["test"],
 };
 
-describe("findCompletedOpening", () => {
-  const evansLine: Opening = {
-    ...italianLine,
-    id: "test-evans",
-    name: "Evans Test",
-    eco: "C51",
-    moves: "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. b4",
-    uciMoves: [...italianLine.uciMoves, "f8c5", "b2b4"],
-    popularity: 2,
-  };
+const evansLine: Opening = {
+  ...italianLine,
+  id: "test-evans",
+  name: "Evans Test",
+  eco: "C51",
+  moves: "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. b4",
+  uciMoves: [...italianLine.uciMoves, "f8c5", "b2b4"],
+  popularity: 2,
+};
 
+describe("findCompletedOpening", () => {
   beforeEach(() => {
     clearAggregatedOpeningsCache();
     setPartitionOpeningsForTests([italianLine, evansLine]);
@@ -73,6 +74,57 @@ describe("computeOpeningByPly", () => {
     const byPly = computeOpeningByPly(uci);
     expect(byPly[4]).toBeNull();
     expect(byPly.slice(5).every((o) => o === null)).toBe(true);
+  });
+});
+
+describe("openingBriefAt", () => {
+  const queensPawn: Opening = {
+    id: "test-qp",
+    name: "Queen Pawn Test",
+    eco: "D00",
+    moves: "1. d4 d5",
+    uciMoves: ["d2d4", "d7d5"],
+    character: "positional",
+    difficulty: 1,
+    popularity: 4,
+    color: "white",
+    description: "qp",
+    tags: ["test"],
+  };
+
+  beforeEach(() => {
+    clearAggregatedOpeningsCache();
+    setPartitionOpeningsForTests([italianLine, evansLine, queensPawn]);
+  });
+
+  it("names the completed line and groups the next theoretical moves", () => {
+    const start = openingBriefAt([]);
+    expect(start.opening).toBeNull();
+    expect(start.outOfBook).toBe(false);
+    expect(start.continuations.map((c) => c.san).sort()).toEqual(["d4", "e4"]);
+    expect(start.continuations.find((c) => c.san === "e4")?.opening.id).toBe(
+      "test-italian"
+    );
+
+    const italian = openingBriefAt(italianLine.uciMoves);
+    expect(italian.opening?.id).toBe("test-italian");
+    expect(italian.outOfBook).toBe(false);
+    expect(italian.continuations).toEqual([
+      expect.objectContaining({ san: "Bc5", uci: "f8c5" }),
+    ]);
+    expect(italian.continuations[0]?.opening.id).toBe("test-evans");
+  });
+
+  it("does not invent a name once the line has left the catalog", () => {
+    const stillNamed = openingBriefAt([...italianLine.uciMoves, "a7a6"]);
+    expect(stillNamed.opening?.id).toBe("test-italian");
+    expect(stillNamed.continuations).toEqual([]);
+    expect(stillNamed.outOfBook).toBe(false);
+
+    const left = openingBriefAt(["e2e4", "a7a6"]);
+    expect(left.opening).toBeNull();
+    expect(left.continuations).toEqual([]);
+    expect(left.outOfBook).toBe(true);
   });
 });
 

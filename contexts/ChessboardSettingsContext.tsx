@@ -259,6 +259,19 @@ export const BOARD_THEMES: BoardThemeWithPremium[] = [
     legalMoveEmpty: 'rgb(212 160 23)',
     legalMoveCapture: 'rgb(185 28 28)',
   },
+  {
+    id: 'chats',
+    name: 'Chats',
+    nameEn: 'Cats',
+    premium: true,
+    lightSquare: '#f6f1e6',
+    darkSquare: '#24356b',
+    selectedSquare: '#e23b2f',
+    lastMoveLight: '#f6d7a8',
+    lastMoveDark: '#3d4e86',
+    legalMoveEmpty: 'rgb(226 59 47)',
+    legalMoveCapture: 'rgb(226 59 47)',
+  },
 ];
 
 // Sets de pièces disponibles
@@ -359,6 +372,18 @@ export const PIECE_SETS: PieceSet[] = [
     descriptionEn: 'Brass gears and enamel',
     premium: true,
     soundPack: 'horlogerie',
+    squareFill: 96,
+  },
+  {
+    id: 'chats',
+    name: 'Chats',
+    nameEn: 'Cats',
+    path: '/pieces/chats',
+    ext: 'png',
+    description: 'Chats en aplats, couronne, mitre et tour',
+    descriptionEn: 'Flat cats, with crown, mitre, and tower',
+    premium: true,
+    soundPack: 'chats',
     squareFill: 96,
   },
   {

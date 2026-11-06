@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -53,6 +53,32 @@ import {
   type ReviewedMove,
 } from "@/lib/game-review";
 import { reviewMainBoardArrows } from "@/lib/review-board-arrows";
+import { formatEvalLabel } from "@/lib/engine-eval";
+import {
+  annotateAt,
+  deleteBranch,
+  emptyVariationTree,
+  exitVariation,
+  jumpMainline,
+  nodeAt,
+  playEditableSequence,
+  playEditableSquares,
+  playSan,
+  playSanSequence,
+  playSquares,
+  promoteBranch,
+  sameCursor,
+  startCursor,
+  stepBack,
+  stepForward,
+  viewAt,
+  type ReviewCursor,
+  type ReviewVariationTree,
+} from "@/lib/review-variation-tree";
+import ReviewOpeningExplorer from "@/components/ReviewOpeningExplorer";
+import ReviewOpeningBrief from "@/components/ReviewOpeningBrief";
+import { ReviewLineToolbar, ReviewTrialBanner } from "@/components/ReviewLineControls";
+import { ReviewVariationBlock } from "@/components/ReviewVariationList";
 import {
   type AnalysisStrictnessId,
   DEFAULT_ANALYSIS_STRICTNESS,
@@ -62,8 +88,10 @@ import { loadCachedReview, saveReview } from "@/lib/game-review-storage";
 import { useLanguage } from "@/lib/language-context";
 import { getOpeningName, type Opening } from "@/lib/openings-library";
 import {
+  ensureOpeningsPartitionsLoaded,
   findBestOpeningByPrefix,
   findCompletedOpening,
+  openingBriefAt,
 } from "@/lib/openings-registry";
 import { buildVerboseHistoryFromSan } from "@/lib/move-history-verbose";
 import SanNotation from "@/components/SanNotation";
@@ -129,8 +157,46 @@ function readStoredCoachTone(): CoachToneId {
   return "pedagogical";
 }
 
+function buildSandboxParsed(sans: string[]): ParsedGameForReview {
+  const chess = new Chess();
+  const fenBefore: string[] = [];
+  const fenAfter: string[] = [];
+  const san: string[] = [];
+  const uci: string[] = [];
+  const sideToMove: ("white" | "black")[] = [];
+  for (const move of sans) {
+    fenBefore.push(chess.fen());
+    sideToMove.push(chess.turn() === "w" ? "white" : "black");
+    let played: Move | null = null;
+    try {
+      played = chess.move(move);
+    } catch {
+      played = null;
+    }
+    if (!played) break;
+    san.push(played.san);
+    uci.push(`${played.from}${played.to}${played.promotion ?? ""}`);
+    fenAfter.push(chess.fen());
+  }
+  return {
+    fenBefore,
+    fenAfter,
+    san,
+    uci,
+    sideToMove,
+    headers: {
+      Event: "Analyse libre",
+      Result: "*",
+      White: "?",
+      Black: "?",
+    },
+  };
+}
+
 interface GameReviewerProps {
   pgn: string;
+  /** Initial position, editable line, no full-game classification. */
+  sandbox?: boolean;
   /** When true, user may choose deeper engine search (see PREMIUM_DEPTH_OPTIONS). */
   isPremium: boolean;
   /** Maximum number of plies analyzed (Infinity = full game). */
@@ -166,6 +232,7 @@ interface GameReviewerProps {
 
 export default function GameReviewer({
   pgn,
+  sandbox = false,
   isPremium,
   maxPlies,
   showAllBestArrows,
@@ -222,10 +289,17 @@ export default function GameReviewer({
     useState<ReviewPlayerColor | null>(null);
   const reviewPlayerColor = playerColorOverride ?? inferredPlayerColor;
 
-  const parsed = useMemo<ParsedGameForReview | null>(
-    () => parsePgnForReview(pgn),
-    [pgn]
+  const [sandboxMoves, setSandboxMoves] = useState<string[]>([]);
+  const [openingsCatalogReady, setOpeningsCatalogReady] = useState(false);
+  const loadedGame = useMemo(
+    () => (sandbox ? null : parsePgnForReview(pgn)),
+    [sandbox, pgn]
   );
+  const sandboxGame = useMemo(
+    () => (sandbox ? buildSandboxParsed(sandboxMoves) : null),
+    [sandbox, sandboxMoves]
+  );
+  const parsed = sandbox ? sandboxGame : loadedGame;
 
   const savePlayerOptions = useMemo(
     () => playerNamesFromPgnHeaders(parsed?.headers ?? {}),
@@ -282,12 +356,13 @@ export default function GameReviewer({
   // Try to load a cached review for premium logged-in users.
   useEffect(() => {
     let cancelled = false;
-    setCachedResult(null);
-    setCacheChecked(false);
-    if (!cacheUserId) {
+    if (sandbox || !cacheUserId) {
+      setCachedResult(null);
       setCacheChecked(true);
       return;
     }
+    setCachedResult(null);
+    setCacheChecked(false);
     void (async () => {
       const cached = await loadCachedReview({
         userId: cacheUserId,
@@ -316,11 +391,12 @@ export default function GameReviewer({
     return () => {
       cancelled = true;
     };
-  }, [cacheUserId, pgnHash, engineDepth, parsed]);
+  }, [cacheUserId, pgnHash, engineDepth, parsed, sandbox]);
 
   // Skip live analysis if we already have a cached result.
+  // Sandbox has no game to classify.
   const review = useGameReview({
-    parsed: cachedResult ? null : parsed,
+    parsed: sandbox || cachedResult ? null : parsed,
     depth: engineDepth,
     maxPlies,
     analysisStrictness,
@@ -489,46 +565,57 @@ export default function GameReviewer({
   const [orientation, setOrientation] = useState<"white" | "black">(
     inferredPlayerColor ?? "white"
   );
-  const [currentIndex, setCurrentIndex] = useState(0); // 0 = initial position; 1..N after move N
+  const [cursor, setCursor] = useState<ReviewCursor>(startCursor);
+  const [variationTree, setVariationTree] = useState<ReviewVariationTree>(
+    emptyVariationTree
+  );
   const [autoPlay, setAutoPlay] = useState(false);
+  const currentIndex = cursor.mainlineIndex;
+  const inVariation = cursor.steps.length > 0;
+  const variationTreeRef = useRef(variationTree);
+  const cursorRef = useRef(cursor);
+  variationTreeRef.current = variationTree;
+  cursorRef.current = cursor;
 
   // Reset board when the game changes.
   useEffect(() => {
-    setCurrentIndex(0);
+    setCursor(startCursor());
+    setVariationTree(emptyVariationTree());
     setAutoPlay(false);
     setPlayerColorOverride(null);
-  }, [pgn]);
+    setSandboxMoves([]);
+  }, [pgn, sandbox]);
 
   useEffect(() => {
     if (playerColorOverride) return;
     setOrientation(inferredPlayerColor ?? "white");
   }, [pgn, inferredPlayerColor, playerColorOverride]);
 
-  // Keep the selected ply in range when analysis resets or move list shrinks.
   useEffect(() => {
-    const max = effectiveMoves.length;
-    setCurrentIndex((i) => (max === 0 ? 0 : Math.min(i, max)));
-  }, [effectiveMoves.length]);
+    setCursor((c) => (c.mainlineIndex > totalPlies ? jumpMainline(totalPlies) : c));
+  }, [totalPlies]);
 
   // Auto-advance the board to follow the engine while it's analyzing.
   useEffect(() => {
     if (effectiveStatus !== "running") return;
-    setCurrentIndex(effectiveProgress);
+    setCursor(jumpMainline(effectiveProgress));
   }, [effectiveProgress, effectiveStatus]);
 
-  // Auto-play playback when review is done.
+  // Auto-play follows the active line (the game, or the variation being viewed).
   useEffect(() => {
     if (!autoPlay) return;
-    if (currentIndex >= totalPlies) {
-      setAutoPlay(false);
-      return;
-    }
-    const id = setInterval(
-      () => setCurrentIndex((i) => Math.min(i + 1, totalPlies)),
-      900
-    );
+    const id = setInterval(() => {
+      setCursor((c) => {
+        const next = stepForward(variationTreeRef.current, c, totalPlies);
+        if (sameCursor(next, c)) {
+          setAutoPlay(false);
+          return c;
+        }
+        return next;
+      });
+    }, 900);
     return () => clearInterval(id);
-  }, [autoPlay, currentIndex, totalPlies]);
+  }, [autoPlay, totalPlies]);
 
   const evalSeries = useMemo(
     () =>
@@ -563,23 +650,49 @@ export default function GameReviewer({
     return result;
   }, [parsed]);
 
-  const displayedOpening = useMemo(() => {
-    if (!parsed || currentIndex <= 0) return null;
-    return findCompletedOpening(parsed.uci.slice(0, currentIndex));
-  }, [parsed, currentIndex]);
+  const lineContext = useMemo(
+    () =>
+      parsed
+        ? {
+            startFen: parsed.fenBefore[0] ?? new Chess().fen(),
+            mainlineSans: parsed.san,
+          }
+        : null,
+    [parsed]
+  );
+
+  const positionView = useMemo(
+    () => (lineContext ? viewAt(lineContext, variationTree, cursor) : null),
+    [lineContext, variationTree, cursor]
+  );
 
   const verboseMainline = useMemo(
     () => (parsed ? buildVerboseHistoryFromSan(parsed.san) : null),
     [parsed]
   );
 
-  const displayedFen = useMemo(() => {
-    if (!parsed) return null;
-    if (currentIndex === 0) return parsed.fenBefore[0] ?? null;
-    return (
-      parsed.fenAfter[Math.min(currentIndex, parsed.fenAfter.length) - 1] ?? null
-    );
-  }, [parsed, currentIndex]);
+  const displayedOpening = useMemo(() => {
+    const ucis = positionView?.ucis ?? [];
+    if (ucis.length === 0) return null;
+    return findCompletedOpening(ucis);
+  }, [positionView]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void ensureOpeningsPartitionsLoaded().then(() => {
+      if (!cancelled) setOpeningsCatalogReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const openingBrief = useMemo(() => {
+    void openingsCatalogReady;
+    return openingBriefAt(positionView?.ucis ?? []);
+  }, [positionView, openingsCatalogReady]);
+
+  const displayedFen = positionView?.fen ?? parsed?.fenBefore[0] ?? null;
 
   const topLines = usePositionTopLines({
     fen: displayedFen,
@@ -638,18 +751,105 @@ export default function GameReviewer({
     return -1;
   }, [openingByPly]);
 
-  const goPrev = useCallback(
-    () => setCurrentIndex((i) => Math.max(0, i - 1)),
+  const boardLocked =
+    effectiveStatus === "running" || effectiveStatus === "engine-loading";
+
+  const goPrev = useCallback(() => {
+    setAutoPlay(false);
+    setCursor((c) => stepBack(c));
+  }, []);
+  const goNext = useCallback(() => {
+    setAutoPlay(false);
+    setCursor((c) => stepForward(variationTreeRef.current, c, totalPlies));
+  }, [totalPlies]);
+  const goStart = useCallback(() => {
+    setAutoPlay(false);
+    setCursor(jumpMainline(0));
+  }, []);
+  const resetSandbox = useCallback(() => {
+    setAutoPlay(false);
+    setSandboxMoves([]);
+    setVariationTree(emptyVariationTree());
+    setCursor(startCursor());
+  }, []);
+  const goEnd = useCallback(() => {
+    setAutoPlay(false);
+    setCursor(jumpMainline(totalPlies));
+  }, [totalPlies]);
+  const goBranch = useCallback(() => {
+    setAutoPlay(false);
+    setCursor((c) => exitVariation(c));
+  }, []);
+
+  const commitLine = useCallback(
+    (next: { tree: ReviewVariationTree; cursor: ReviewCursor } | null) => {
+      if (!next) return false;
+      setAutoPlay(false);
+      setVariationTree(next.tree);
+      setCursor(next.cursor);
+      return true;
+    },
     []
   );
-  const goNext = useCallback(
-    () => setCurrentIndex((i) => Math.min(i + 1, totalPlies)),
-    [totalPlies]
+
+  const onBoardDrop = useCallback(
+    (from: string, to: string) => {
+      if (!lineContext || boardLocked) return false;
+      if (sandbox) {
+        const next = playEditableSquares(
+          variationTreeRef.current,
+          cursorRef.current,
+          lineContext,
+          from,
+          to
+        );
+        if (!next) return false;
+        setAutoPlay(false);
+        setVariationTree(next.tree);
+        setCursor(next.cursor);
+        if (next.mainlineSans !== lineContext.mainlineSans) {
+          setSandboxMoves(next.mainlineSans);
+        }
+        return true;
+      }
+      return commitLine(
+        playSquares(variationTreeRef.current, cursorRef.current, lineContext, from, to)
+      );
+    },
+    [lineContext, boardLocked, commitLine, sandbox]
   );
-  const goStart = useCallback(() => setCurrentIndex(0), []);
-  const goEnd = useCallback(
-    () => setCurrentIndex(totalPlies),
-    [totalPlies]
+
+  const onPlaySans = useCallback(
+    (sans: string[]) => {
+      if (!lineContext || boardLocked || sans.length === 0) return;
+      if (sandbox) {
+        const next = playEditableSequence(
+          variationTreeRef.current,
+          cursorRef.current,
+          lineContext,
+          sans
+        );
+        if (!next) return;
+        setAutoPlay(false);
+        setVariationTree(next.tree);
+        setCursor(next.cursor);
+        if (next.mainlineSans !== lineContext.mainlineSans) {
+          setSandboxMoves(next.mainlineSans);
+        }
+        return;
+      }
+      const next =
+        sans.length === 1
+          ? playSan(variationTreeRef.current, cursorRef.current, lineContext, sans[0]!)
+          : playSanSequence(
+              variationTreeRef.current,
+              cursorRef.current,
+              lineContext,
+              sans
+            );
+      commitLine(next);
+    },
+    [lineContext, boardLocked, commitLine, sandbox]
   );
   const flipBoard = useCallback(
     () => setOrientation((o) => (o === "white" ? "black" : "white")),
@@ -669,10 +869,11 @@ export default function GameReviewer({
       if (e.key === "ArrowRight") { e.preventDefault(); goNext(); }
       if (e.key === "Home") { e.preventDefault(); goStart(); }
       if (e.key === "End") { e.preventDefault(); goEnd(); }
+      if (e.key === "Escape") { e.preventDefault(); goBranch(); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [goPrev, goNext, goStart, goEnd]);
+  }, [goPrev, goNext, goStart, goEnd, goBranch]);
 
   const handleDownloadAnnotated = useCallback(() => {
     if (!parsed) {
@@ -680,7 +881,7 @@ export default function GameReviewer({
       return;
     }
     try {
-      const annotated = buildAnnotatedPgn(parsed, effectiveMoves ?? []);
+      const annotated = buildAnnotatedPgn(parsed, effectiveMoves ?? [], variationTree);
       const white = sanitizeForPgnFilenameSegment(parsed.headers.White ?? "White");
       const black = sanitizeForPgnFilenameSegment(parsed.headers.Black ?? "Black");
       const date = sanitizeForPgnFilenameSegment(
@@ -700,7 +901,7 @@ export default function GameReviewer({
     } catch {
       toast.error(t.review.downloadAnnotatedFailed);
     }
-  }, [parsed, effectiveMoves, t.review.downloadAnnotatedFailed]);
+  }, [parsed, effectiveMoves, variationTree, t.review.downloadAnnotatedFailed]);
 
   if (!parsed) {
     return (
@@ -712,45 +913,57 @@ export default function GameReviewer({
     );
   }
 
-  const currentFen =
-    currentIndex === 0
-      ? parsed.fenBefore[0]
-      : parsed.fenAfter[Math.min(currentIndex, parsed.fenAfter.length) - 1];
-
-  // The move that just played to reach currentFen (when currentIndex > 0).
+  const boardFen = displayedFen ?? parsed.fenBefore[0];
+  const coachIndex = inVariation
+    ? currentIndex < parsed.san.length
+      ? currentIndex
+      : parsed.san.length - 1
+    : currentIndex - 1;
   const currentMove: ReviewedMove | undefined =
-    currentIndex > 0 ? effectiveMoves[currentIndex - 1] : undefined;
-  const lastMoveSquares =
-    currentIndex > 0 ? uciToSquares(parsed.uci[currentIndex - 1]) : null;
+    coachIndex >= 0 ? effectiveMoves[coachIndex] : undefined;
+  const lastMoveSquares = positionView?.lastUci
+    ? uciToSquares(positionView.lastUci)
+    : null;
 
+  const liveBestUci = topLines.lines[0]?.uci ?? null;
+  const mainlineMove =
+    !inVariation && currentIndex > 0
+      ? effectiveMoves[currentIndex - 1]
+      : undefined;
   const isCriticalBest =
-    currentMove?.classification === "blunder" ||
-    currentMove?.classification === "miss";
-  const showBestArrow = Boolean(
-    currentMove &&
-      currentMove.bestMove &&
-      currentMove.uci !== currentMove.bestMove &&
-      (showAllBestArrows || isCriticalBest)
-  );
+    mainlineMove?.classification === "blunder" ||
+    mainlineMove?.classification === "miss";
+  const showBestArrow = inVariation
+    ? Boolean(liveBestUci)
+    : Boolean(
+        mainlineMove &&
+          mainlineMove.bestMove &&
+          mainlineMove.uci !== mainlineMove.bestMove &&
+          (showAllBestArrows || isCriticalBest)
+      );
   const arrows = reviewMainBoardArrows({
-    fen: currentFen,
-    lastMoveUci: currentIndex > 0 ? parsed.uci[currentIndex - 1] : null,
-    previousMoveUci: currentIndex > 1 ? parsed.uci[currentIndex - 2] : null,
-    bestMoveUci: showBestArrow ? currentMove?.bestMove : null,
+    fen: boardFen,
+    lastMoveUci: positionView?.lastUci ?? null,
+    previousMoveUci: positionView?.previousUci ?? null,
+    bestMoveUci: inVariation
+      ? liveBestUci
+      : showBestArrow
+        ? mainlineMove?.bestMove
+        : null,
     showBest: showBestArrow,
-    bestIsCritical: isCriticalBest,
+    bestIsCritical: !inVariation && isCriticalBest,
   });
 
   const plyEval =
-    currentIndex > 0
+    !inVariation && currentIndex > 0
       ? (effectiveMoves[currentIndex - 1]?.playerEval ?? null)
       : null;
   const plyMate =
-    currentIndex > 0
+    !inVariation && currentIndex > 0
       ? effectiveMoves[currentIndex - 1]?.playerMateInMoves
       : undefined;
   const liveEval = topLines.liveEval;
-  const preferPlyEval = topLines.paused && plyEval != null;
+  const preferPlyEval = !inVariation && topLines.paused && plyEval != null;
   const evalForBar = preferPlyEval
     ? plyEval
     : (liveEval?.evalWhitePov ?? plyEval);
@@ -762,6 +975,21 @@ export default function GameReviewer({
     : Boolean(liveEval?.isMate) ||
       (typeof evalMateInMoves === "number" && evalMateInMoves !== 0);
 
+  const triedNode = inVariation
+    ? nodeAt(variationTree, {
+        mainlineIndex: currentIndex,
+        steps: [cursor.steps[0] ?? 0],
+      })
+    : null;
+  const playedSan = inVariation ? parsed.san[currentIndex] : undefined;
+  const playedReview = playedSan ? effectiveMoves[currentIndex] : undefined;
+  const activeVariation = inVariation ? nodeAt(variationTree, cursor) : null;
+  const canGoBack = currentIndex > 0 || inVariation;
+  const canGoForward = !sameCursor(
+    stepForward(variationTree, cursor, totalPlies),
+    cursor
+  );
+
   const goToKeyMoment = (direction: 1 | -1) => {
     if (!effectiveResult) return;
     const moments = effectiveResult.keyMoments;
@@ -770,25 +998,26 @@ export default function GameReviewer({
       direction === 1
         ? moments.find((m) => m + 1 > currentIndex)
         : [...moments].reverse().find((m) => m + 1 < currentIndex);
-    if (target !== undefined) setCurrentIndex(target + 1);
+    if (target !== undefined) {
+      setAutoPlay(false);
+      setCursor(jumpMainline(target + 1));
+    }
   };
 
   return (
     <ReviewCoachProvider
       opponentConfig={opponentCoachConfig}
       currentMove={currentMove}
-      fen={currentFen}
-      fenBefore={
-        currentIndex > 0 ? parsed.fenBefore[currentIndex - 1] : undefined
-      }
-      lastMoveSan={currentIndex > 0 ? parsed.san[currentIndex - 1] : undefined}
-      lastMoveUci={currentIndex > 0 ? parsed.uci[currentIndex - 1] : undefined}
+      fen={boardFen}
+      fenBefore={coachIndex >= 0 ? parsed.fenBefore[coachIndex] : undefined}
+      lastMoveSan={coachIndex >= 0 ? parsed.san[coachIndex] : undefined}
+      lastMoveUci={coachIndex >= 0 ? parsed.uci[coachIndex] : undefined}
       lastMoveSide={
-        currentIndex > 0 ? parsed.sideToMove[currentIndex - 1] : undefined
+        coachIndex >= 0 ? parsed.sideToMove[coachIndex] : undefined
       }
       engineLinesNow={topLines.lines.length > 0 ? topLines.lines : undefined}
       moveNumber={
-        currentIndex > 0 ? Math.floor((currentIndex - 1) / 2) + 1 : undefined
+        coachIndex >= 0 ? Math.floor(coachIndex / 2) + 1 : undefined
       }
       openingName={
         displayedOpening ? getOpeningName(displayedOpening, lang) : undefined
@@ -811,20 +1040,29 @@ export default function GameReviewer({
     <div className="min-h-0 flex flex-col gap-1.5 lg:h-full lg:overflow-hidden">
       <div className={cn(
         "grid grid-cols-1 gap-2 lg:flex-1 lg:min-h-0 lg:overflow-hidden",
-        uiPrefs.moves
+        uiPrefs.moves || uiPrefs.openingBrief
           ? "lg:grid-cols-[minmax(12rem,0.85fr)_minmax(20rem,1.65fr)_minmax(22rem,1.5fr)]"
           : "lg:grid-cols-[minmax(22rem,1.7fr)_minmax(24rem,1.5fr)]"
       )}>
-      {/* LEFT — Move list */}
-      {uiPrefs.moves ? (
-      <div className="order-3 lg:order-1 lg:min-h-0 lg:h-full">
-        <Card className="bg-slate-900/60 border-cyan-500/20 h-full flex flex-col min-h-0 overflow-hidden">
+      {/* LEFT — Opening dossier, then the move list */}
+      {uiPrefs.moves || uiPrefs.openingBrief ? (
+      <div className="order-3 lg:order-1 flex flex-col gap-1.5 lg:min-h-0 lg:h-full">
+        {uiPrefs.openingBrief ? (
+          <ReviewOpeningBrief
+            brief={openingBrief}
+            plyCount={positionView?.ucis.length ?? 0}
+            disabled={boardLocked}
+            onPlaySan={(san) => onPlaySans([san])}
+          />
+        ) : null}
+        {uiPrefs.moves ? (
+        <Card className="bg-slate-900/60 border-cyan-500/20 flex-1 min-h-0 flex flex-col overflow-hidden">
           <CardHeader className="pb-1 py-2 shrink-0">
             <div className="flex items-baseline justify-between gap-2 min-w-0">
               <CardTitle className="text-xs uppercase tracking-wider text-slate-400 font-bold shrink-0">
                 {t.review.movesTitle}
               </CardTitle>
-              {displayedOpening ? (
+              {displayedOpening && !uiPrefs.openingBrief ? (
                 <span
                   className="truncate text-[11px] font-medium text-cyan-300/90"
                   title={`${getOpeningName(displayedOpening, lang)} (${displayedOpening.eco})`}
@@ -848,11 +1086,21 @@ export default function GameReviewer({
                 openingByPly={openingByPly}
                 moveFlagsByPly={moveFlagsByPly}
                 exitTheoryPly={exitTheoryPly}
-                onSelect={(idx) => setCurrentIndex(idx)}
+                onSelect={(idx) => {
+                  setAutoPlay(false);
+                  setCursor(jumpMainline(idx));
+                }}
+                variationTree={variationTree}
+                cursor={cursor}
+                onSelectVariation={(position, steps) => {
+                  setAutoPlay(false);
+                  setCursor({ mainlineIndex: position, steps });
+                }}
               />
             </ScrollArea>
           </CardContent>
         </Card>
+        ) : null}
       </div>
       ) : null}
 
@@ -868,20 +1116,47 @@ export default function GameReviewer({
               : undefined
           }
         />
-        <PositionTopLines
+        <div className="flex items-stretch gap-1">
+          <div className="min-w-0 flex-1">
+            <PositionTopLines
+              fen={displayedFen}
+              engineReady={topLines.engineReady}
+              isAnalyzing={topLines.isAnalyzing}
+              paused={topLines.paused}
+              gameOver={topLines.gameOver}
+              lines={topLines.lines}
+              depth={topLines.depth}
+              targetDepth={topLines.targetDepth}
+              onPlayLine={boardLocked ? undefined : onPlaySans}
+            />
+          </div>
+          {uiPrefs.engineMove ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={boardLocked || !topLines.lines[0]?.san}
+              onClick={() => {
+                const san = topLines.lines[0]?.san;
+                if (san) onPlaySans([san]);
+              }}
+              className="h-auto shrink-0 border-cyan-500/40 px-2 text-[11px] text-cyan-200 hover:bg-cyan-500/10"
+              title={t.review.engineMove.play}
+            >
+              {t.review.engineMove.play}
+            </Button>
+          ) : null}
+        </div>
+        <ReviewOpeningExplorer
           fen={displayedFen}
-          engineReady={topLines.engineReady}
-          isAnalyzing={topLines.isAnalyzing}
-          paused={topLines.paused}
-          gameOver={topLines.gameOver}
-          lines={topLines.lines}
-          depth={topLines.depth}
-          targetDepth={topLines.targetDepth}
+          disabled={boardLocked}
+          onPlaySan={(san) => onPlaySans([san])}
         />
 
-        <div className="flex-1 min-h-[min(70vw,48vh)] lg:min-h-0 w-full [container-type:size] flex items-center justify-center">
+        <div className="relative z-0 flex-1 min-h-[220px] lg:min-h-0 w-full [container-type:size] flex items-center justify-center overflow-hidden">
           <SimpleChessboard
-            position={currentFen}
+            position={boardFen}
+            onDrop={onBoardDrop}
             orientation={orientation}
             lastMove={lastMoveSquares}
             arrows={arrows}
@@ -889,7 +1164,61 @@ export default function GameReviewer({
           />
         </div>
 
-        <div className="flex flex-wrap items-center justify-center gap-1 shrink-0">
+        {triedNode && playedSan ? (
+          <ReviewTrialBanner
+            triedSan={triedNode.san}
+            playedSan={playedSan}
+            playedGlyph={
+              playedReview
+                ? CLASSIFICATION_COLORS[playedReview.classification].emoji
+                : undefined
+            }
+            playedLabel={
+              playedReview
+                ? reviewClassLabel(t, playedReview.classification)
+                : undefined
+            }
+            bestSan={playedReview?.bestSan || undefined}
+            liveLabel={
+              liveEval
+                ? formatEvalLabel(
+                    liveEval.evalWhitePov,
+                    liveEval.isMate,
+                    liveEval.mateInMovesWhite
+                  )
+                : null
+            }
+          />
+        ) : null}
+        <ReviewLineToolbar
+          inVariation={inVariation}
+          canUndo={canGoBack}
+          canPromote={inVariation && (cursor.steps[cursor.steps.length - 1] ?? 0) > 0}
+          nag={activeVariation?.nag}
+          comment={activeVariation?.comment ?? ""}
+          onBack={goBranch}
+          onUndo={goPrev}
+          onDelete={() => {
+            const next = deleteBranch(variationTree, cursor);
+            setAutoPlay(false);
+            setVariationTree(next.tree);
+            setCursor(next.cursor);
+          }}
+          onPromote={() => {
+            const next = promoteBranch(variationTree, cursor);
+            setAutoPlay(false);
+            setVariationTree(next.tree);
+            setCursor(next.cursor);
+          }}
+          onNag={(nag) => {
+            setVariationTree((tree) => annotateAt(tree, cursor, { nag }));
+          }}
+          onComment={(comment) => {
+            setVariationTree((tree) => annotateAt(tree, cursor, { comment }));
+          }}
+        />
+
+        <div className="relative z-20 flex flex-wrap items-center justify-center gap-1 shrink-0">
           <Button
             size="sm"
             variant="outline"
@@ -903,17 +1232,20 @@ export default function GameReviewer({
           <Button
             size="sm"
             variant="ghost"
-            onClick={goStart}
+            onClick={sandbox ? resetSandbox : goStart}
             className="h-8 px-2 hover:bg-slate-800"
-            title={t.review.start}
+            title={sandbox ? t.review.sandbox.reset : t.review.start}
           >
             <RotateCcw className="h-3.5 w-3.5" />
+            {sandbox ? (
+              <span className="ml-1 text-[11px]">{t.review.sandbox.reset}</span>
+            ) : null}
           </Button>
           <Button
             size="sm"
             variant="secondary"
             onClick={goPrev}
-            disabled={currentIndex === 0}
+            disabled={!canGoBack}
             className="h-8 px-2"
             title={t.review.prev}
           >
@@ -923,12 +1255,15 @@ export default function GameReviewer({
             <span className="text-cyan-400 font-bold">{currentIndex}</span>
             <span className="text-slate-600 mx-1">/</span>
             <span>{totalPlies}</span>
+            {inVariation ? (
+              <span className="text-purple-300"> +{cursor.steps.length}</span>
+            ) : null}
           </div>
           <Button
             size="sm"
             variant="secondary"
             onClick={goNext}
-            disabled={currentIndex >= totalPlies}
+            disabled={!canGoForward}
             className="h-8 px-2"
             title={t.review.next}
           >
@@ -938,7 +1273,7 @@ export default function GameReviewer({
             size="sm"
             variant="ghost"
             onClick={goEnd}
-            disabled={currentIndex >= totalPlies}
+            disabled={currentIndex >= totalPlies && !inVariation}
             className="h-8 px-2 hover:bg-slate-800"
             title={t.review.end}
           >
@@ -948,9 +1283,7 @@ export default function GameReviewer({
             size="sm"
             variant={autoPlay ? "destructive" : "default"}
             onClick={() => setAutoPlay((p) => !p)}
-            disabled={
-              effectiveStatus === "running" || effectiveMoves.length === 0
-            }
+            disabled={effectiveStatus === "running" || totalPlies === 0}
             className={`h-8 px-2 ${!autoPlay ? "bg-green-600 hover:bg-green-500" : ""}`}
             title={autoPlay ? t.review.pause : t.review.playAuto}
           >
@@ -965,7 +1298,7 @@ export default function GameReviewer({
 
       {/* RIGHT — compact digest + chat as the main panel */}
       <div className="order-2 lg:order-3 flex flex-col gap-1.5 lg:min-h-0 lg:h-full lg:overflow-hidden">
-        {(effectiveStatus === "done" || uiPrefs.summary || uiPrefs.keyMoments) ? (
+        {!sandbox && (effectiveStatus === "done" || uiPrefs.summary || uiPrefs.keyMoments) ? (
         <div className="shrink-0 space-y-1">
           {effectiveStatus === "done" && (
             <Card className="bg-slate-950/70 border-slate-700/80">
@@ -1052,6 +1385,7 @@ export default function GameReviewer({
           <ReviewCoachChat
             toolbar={
               <div className="flex flex-wrap items-center justify-end gap-1">
+                {!sandbox ? (
                 <ReviewAnalysisControls
                   analysisStrictness={analysisStrictness}
                   onStrictnessChange={handleStrictnessChange}
@@ -1063,7 +1397,9 @@ export default function GameReviewer({
                   coachTone={coachTone}
                   onCoachToneChange={handleCoachToneChange}
                 />
+                ) : null}
                 <ReviewDisplayToggles prefs={uiPrefs} onToggle={toggleUiPref} />
+                {!sandbox ? (
                 <ProgressHeader
                   compact
                   effectiveStatus={effectiveStatus}
@@ -1079,11 +1415,12 @@ export default function GameReviewer({
                   onDownloadAnnotated={handleDownloadAnnotated}
                   showSavedInGamesList={showSavedInGamesList}
                 />
+                ) : null}
               </div>
             }
           />
         </div>
-        {uiPrefs.evalGraph && evalSeries.length > 1 && (
+        {!sandbox && uiPrefs.evalGraph && evalSeries.length > 1 && (
           <Card className="bg-slate-900/60 border-cyan-500/20 shrink-0">
             <CardHeader className="py-1 pb-0">
               <CardTitle className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
@@ -1318,6 +1655,42 @@ interface MoveFlags {
   isCheckmate: boolean;
 }
 
+function reviewClassLabel(
+  t: { review: {
+    classBrilliant: string;
+    classGreat: string;
+    classBest: string;
+    classExcellent: string;
+    classGood: string;
+    classInaccuracy: string;
+    classMistake: string;
+    classBlunder: string;
+    classMiss: string;
+  } },
+  classification: ReviewedMove["classification"]
+): string {
+  switch (classification) {
+    case "brilliant":
+      return t.review.classBrilliant;
+    case "great":
+      return t.review.classGreat;
+    case "best":
+      return t.review.classBest;
+    case "excellent":
+      return t.review.classExcellent;
+    case "good":
+      return t.review.classGood;
+    case "inaccuracy":
+      return t.review.classInaccuracy;
+    case "mistake":
+      return t.review.classMistake;
+    case "blunder":
+      return t.review.classBlunder;
+    case "miss":
+      return t.review.classMiss;
+  }
+}
+
 function MovesList({
   parsed,
   moves,
@@ -1327,6 +1700,9 @@ function MovesList({
   moveFlagsByPly,
   exitTheoryPly,
   onSelect,
+  variationTree,
+  cursor,
+  onSelectVariation,
 }: {
   parsed: ParsedGameForReview;
   moves: ReviewedMove[];
@@ -1336,6 +1712,9 @@ function MovesList({
   moveFlagsByPly: MoveFlags[];
   exitTheoryPly: number;
   onSelect: (idx: number) => void;
+  variationTree: ReviewVariationTree;
+  cursor: ReviewCursor;
+  onSelectVariation: (position: number, steps: number[]) => void;
 }) {
   const { t } = useLanguage();
   const rows: Array<{
@@ -1398,7 +1777,7 @@ function MovesList({
           <MoveCell
             sanPly={row.white}
             verboseMove={verboseMainline?.[row.white.ply] ?? null}
-            isActive={currentIndex === row.white.ply + 1}
+            isActive={cursor.steps.length === 0 && currentIndex === row.white.ply + 1}
             t={t}
             onSelect={onSelect}
           />
@@ -1406,15 +1785,39 @@ function MovesList({
             <MoveCell
               sanPly={row.black}
               verboseMove={verboseMainline?.[row.black.ply] ?? null}
-              isActive={currentIndex === row.black.ply + 1}
+              isActive={cursor.steps.length === 0 && currentIndex === row.black.ply + 1}
               t={t}
               onSelect={onSelect}
             />
           ) : (
             <span />
           )}
+          <ReviewVariationBlock
+            nodes={variationTree[row.white.ply] ?? []}
+            ply={row.white.ply}
+            activeSteps={currentIndex === row.white.ply ? cursor.steps : null}
+            onSelect={(steps) => onSelectVariation(row.white.ply, steps)}
+          />
+          {row.black ? (
+            <ReviewVariationBlock
+              nodes={variationTree[row.black.ply] ?? []}
+              ply={row.black.ply}
+              activeSteps={currentIndex === row.black.ply ? cursor.steps : null}
+              onSelect={(steps) => {
+                const ply = row.black?.ply;
+                if (ply === undefined) return;
+                onSelectVariation(ply, steps);
+              }}
+            />
+          ) : null}
         </div>
       ))}
+      <ReviewVariationBlock
+        nodes={variationTree[parsed.san.length] ?? []}
+        ply={parsed.san.length}
+        activeSteps={currentIndex === parsed.san.length ? cursor.steps : null}
+        onSelect={(steps) => onSelectVariation(parsed.san.length, steps)}
+      />
     </div>
   );
 }

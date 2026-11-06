@@ -35,6 +35,8 @@ function ReviewContent() {
   const router = useRouter();
   const { isPremium, userId, email } = usePremium();
   const [pgn, setPgn] = useState<string | null>(null);
+  const [sandbox, setSandbox] = useState(false);
+  const [booted, setBooted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showUpgrade, setShowUpgrade] = useState(false);
   const [reviewCtx, setReviewCtx] = useState<ReviewSessionContext | null>(null);
@@ -44,10 +46,15 @@ function ReviewContent() {
     if (fromUrl) {
       try {
         setPgn(decodeURIComponent(fromUrl));
+        setSandbox(false);
         setReviewCtx(null);
+        setError(null);
+        setBooted(true);
         return;
       } catch {
         setError(t.review.invalidPgn);
+        setSandbox(false);
+        setBooted(true);
         return;
       }
     }
@@ -56,11 +63,18 @@ function ReviewContent() {
       const stored = sessionStorage.getItem(REVIEW_PGN_SESSION_KEY);
       if (stored) {
         setPgn(stored);
+        setSandbox(false);
+        setError(null);
+        setBooted(true);
         return;
       }
     }
-    setError(t.review.noPgn);
-  }, [searchParams, t.review.invalidPgn, t.review.noPgn]);
+    setPgn(null);
+    setReviewCtx(null);
+    setError(null);
+    setSandbox(true);
+    setBooted(true);
+  }, [searchParams, t.review.invalidPgn]);
 
   if (error) {
     return (
@@ -89,7 +103,7 @@ function ReviewContent() {
     );
   }
 
-  if (!pgn) {
+  if (!booted || (!pgn && !sandbox && !error)) {
     return (
       <main className="min-h-screen theme-gradient theme-text-primary flex items-center justify-center">
         <div className="text-center">
@@ -114,13 +128,14 @@ function ReviewContent() {
             </Button>
           </Link>
           <h1 className="text-sm md:text-base font-bold text-cyan-400 truncate">
-            {t.review.pageTitle}
+            {sandbox ? t.review.sandbox.title : t.review.pageTitle}
           </h1>
         </div>
 
         <div className="flex-1 min-h-0">
         <GameReviewer
-          pgn={pgn}
+          pgn={pgn ?? ""}
+          sandbox={sandbox}
           isPremium={isPremium}
           maxPlies={maxPlies}
           showAllBestArrows={showAllBestArrows}

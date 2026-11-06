@@ -20,6 +20,8 @@ interface PositionTopLinesProps {
   lines: ReviewEngineLine[];
   depth: number;
   targetDepth: number;
+  /** Play this principal variation from the position on the board. */
+  onPlayLine?: (pvSan: string[]) => void;
 }
 
 export default function PositionTopLines({
@@ -31,6 +33,7 @@ export default function PositionTopLines({
   lines,
   depth,
   targetDepth,
+  onPlayLine,
 }: PositionTopLinesProps) {
   const { t, lang } = useLanguage();
   const { settings } = useChessboardSettings();
@@ -77,14 +80,19 @@ export default function PositionTopLines({
                     <span className="w-3 shrink-0 text-slate-500 tabular-nums">
                       {line.rank}.
                     </span>
-                    <span className="min-w-[4.5rem] text-slate-200">
+                    <button
+                      type="button"
+                      className="min-w-[4.5rem] text-left text-slate-200 hover:text-cyan-100 disabled:pointer-events-none"
+                      disabled={!onPlayLine}
+                      onClick={() => onPlayLine?.(line.pvSan.slice(0, 1))}
+                    >
                       <SanNotation
                         fallbackSan={line.san}
                         movingColor={movingColor}
                         pieceSet={settings.pieceSet}
                         size="sm"
                       />
-                    </span>
+                    </button>
                     <span className="w-12 shrink-0 font-mono tabular-nums text-cyan-300/90">
                       {formatEvalLabel(
                         line.evalWhitePov,
@@ -93,11 +101,18 @@ export default function PositionTopLines({
                       )}
                     </span>
                     {line.pvSan.length > 1 ? (
-                      <span className="min-w-0 truncate font-mono text-slate-500">
-                        {line.pvSan
-                          .slice(1, 5)
-                          .map((san) => localizeSan(san, lang))
-                          .join(" ")}
+                      <span className="flex min-w-0 gap-1 truncate font-mono text-slate-500">
+                        {line.pvSan.slice(1, 5).map((san, pvIndex) => (
+                          <button
+                            key={`${line.rank}-${pvIndex}-${san}`}
+                            type="button"
+                            className="hover:text-cyan-100 disabled:pointer-events-none"
+                            disabled={!onPlayLine}
+                            onClick={() => onPlayLine?.(line.pvSan.slice(0, pvIndex + 2))}
+                          >
+                            {localizeSan(san, lang)}
+                          </button>
+                        ))}
                       </span>
                     ) : null}
                   </>

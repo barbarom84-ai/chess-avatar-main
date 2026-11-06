@@ -3,6 +3,7 @@
  * Partitions chargées via `import()` dynamique — `npm run openings:refresh` pour régénérer.
  */
 
+import { Chess, type Square } from "chess.js";
 import {
   OPENINGS_DATABASE,
   type Opening,
@@ -249,4 +250,111 @@ export function detectOpening(uciMoves: string[]): Opening | null {
 /** Lookup by id across core + loaded partitions. */
 export function getOpeningById(id: string): Opening | undefined {
   return getAggregatedOpenings().find((o) => o.id === id);
+}
+
+const OPENING_BRIEF_LIMIT = 8;
+
+export type OpeningBriefContinuation = {
+  uci: string;
+  san: string;
+  opening: Opening;
+};
+
+export type OpeningBrief = {
+  /** Deepest catalog line whose moves have all been played. */
+  opening: Opening | null;
+  /** Catalog lines that continue this exact prefix, one per next move. */
+  continuations: OpeningBriefContinuation[];
+  /** The position matches no catalog prefix and completes no named line. */
+  outOfBook: boolean;
+};
+
+function positionAfterUci(uciMoves: string[]): Chess | null {
+  const chess = new Chess();
+  for (const uci of uciMoves) {
+    if (uci.length < 4) return null;
+    const promotion = uci.length > 4 ? uci.slice(4, 5) : undefined;
+    try {
+      const move = chess.move({
+        from: uci.slice(0, 2) as Square,
+        to: uci.slice(2, 4) as Square,
+        promotion: promotion as "q" | "r" | "b" | "n" | undefined,
+      });
+      if (!move) return null;
+    } catch {
+      return null;
+    }
+  }
+  return chess;
+}
+
+function sanForUci(fen: string, uci: string): string | null {
+  if (uci.length < 4) return null;
+  try {
+    const chess = new Chess(fen);
+    const promotion = uci.length > 4 ? uci.slice(4, 5) : undefined;
+    const move = chess.move({
+      from: uci.slice(0, 2) as Square,
+      to: uci.slice(2, 4) as Square,
+      promotion: promotion as "q" | "r" | "b" | "n" | undefined,
+    });
+    return move?.san ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Opening dossier for the line actually on the board.
+ * Continuations are catalog openings that extend this exact prefix, grouped
+ * by the next move. The shortest such line names the variation.
+ */
+export function openingBriefAt(uciMoves: string[]): OpeningBrief {
+  const position = positionAfterUci(uciMoves);
+  if (!position) {
+    return { opening: null, continuations: [], outOfBook: uciMoves.length > 0 };
+  }
+  const opening = findCompletedOpening(uciMoves);
+  const byNext = new Map<string, Opening>();
+  for (const candidate of getAggregatedOpenings()) {
+    if (candidate.uciMoves.length <= uciMoves.length) continue;
+    let matches = true;
+    for (let i = 0; i < uciMoves.length; i++) {
+      if (candidate.uciMoves[i] !== uciMoves[i]) {
+        matches = false;
+        break;
+      }
+    }
+    if (!matches) continue;
+    const next = candidate.uciMoves[uciMoves.length];
+    if (!next) continue;
+    const prev = byNext.get(next);
+    if (
+      !prev ||
+      candidate.uciMoves.length < prev.uciMoves.length ||
+      (candidate.uciMoves.length === prev.uciMoves.length &&
+        candidate.popularity > prev.popularity)
+    ) {
+      byNext.set(next, candidate);
+    }
+  }
+  const fen = position.fen();
+  const continuations: OpeningBriefContinuation[] = [];
+  const ranked = [...byNext.entries()].sort((a, b) => {
+    const byPopularity = b[1].popularity - a[1].popularity;
+    if (byPopularity !== 0) return byPopularity;
+    return a[1].name.localeCompare(b[1].name);
+  });
+  for (const [uci, named] of ranked) {
+    if (continuations.length >= OPENING_BRIEF_LIMIT) break;
+    const san = sanForUci(fen, uci);
+    if (!san) continue;
+    continuations.push({ uci, san, opening: named });
+  }
+  return {
+    opening,
+    continuations,
+    outOfBook:
+      uciMoves.length > 0 && opening === null && continuations.length === 0,
+  };
 }

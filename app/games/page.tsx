@@ -91,6 +91,7 @@ export default function GamesPage() {
   const [selectedGame, setSelectedGame] = useState<DbGame | null>(null);
   // Active PGN being reviewed inline (either a saved game or an ad-hoc import).
   const [reviewPgn, setReviewPgn] = useState<string | null>(null);
+  const [reviewSandbox, setReviewSandbox] = useState(false);
   const [reviewSourceLabel, setReviewSourceLabel] = useState<string>("");
   const [showUpgrade, setShowUpgrade] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
@@ -105,17 +106,27 @@ export default function GamesPage() {
   const openReviewForGame = (game: DbGame) => {
     setSelectedGame(game);
     setReviewSourceLabel(matchupTitleFromStoredGame(game));
+    setReviewSandbox(false);
     setReviewPgn(game.pgn);
   };
 
   const openReviewForAdhoc = (pgn: string) => {
     setSelectedGame(null);
     setReviewSourceLabel(t.review.import.adhocLabel);
+    setReviewSandbox(false);
     setReviewPgn(pgn);
+  };
+
+  const openFreeAnalysis = () => {
+    setSelectedGame(null);
+    setReviewSourceLabel(t.review.sandbox.title);
+    setReviewPgn(null);
+    setReviewSandbox(true);
   };
 
   const closeReview = () => {
     setReviewPgn(null);
+    setReviewSandbox(false);
     setSelectedGame(null);
     setReviewSourceLabel("");
   };
@@ -455,7 +466,7 @@ export default function GamesPage() {
     );
   }
 
-  if (reviewPgn) {
+  if (reviewPgn || reviewSandbox) {
     return (
       <div className="bg-gradient-to-br from-slate-950 via-blue-950 to-slate-900 p-2 md:px-3 lg:h-[calc(100dvh-4rem)] lg:overflow-hidden">
         <div className="w-full max-w-[1920px] mx-auto flex flex-col gap-1 lg:h-full min-h-0">
@@ -509,8 +520,9 @@ export default function GamesPage() {
 
           <div className="flex-1 min-h-0">
           <GameReviewer
-            key={reviewPgn}
-            pgn={reviewPgn}
+            key={reviewSandbox && !reviewPgn ? "sandbox" : reviewPgn ?? "sandbox"}
+            pgn={reviewPgn ?? ""}
+            sandbox={reviewSandbox && !reviewPgn}
             isPremium={isPremium}
             maxPlies={reviewMaxPlies}
             showAllBestArrows={reviewShowAllArrows}
@@ -569,6 +581,15 @@ export default function GamesPage() {
             </p>
           </div>
           <PgnImportCard onPgnReady={openReviewForAdhoc} />
+          <Button
+            type="button"
+            variant="outline"
+            onClick={openFreeAnalysis}
+            className="border-cyan-500/50 text-cyan-200 hover:bg-cyan-500/10"
+          >
+            {t.review.sandbox.title}
+          </Button>
+          <p className="text-xs text-slate-500">{t.review.sandbox.hint}</p>
         </section>
 
         {/* Library — saved games */}

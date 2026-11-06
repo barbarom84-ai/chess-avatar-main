@@ -1,4 +1,9 @@
 import type { ParsedGameForReview, ReviewedMove } from "./game-review";
+import {
+  NAG_GLYPH,
+  type ReviewVariationNode,
+  type ReviewVariationTree,
+} from "./review-variation-tree";
 
 /**
  * PGN seven-tag / header value escaping: backslash and double-quote must be escaped.
@@ -115,13 +120,68 @@ function buildDesktopFriendlyComment(rm: ReviewedMove): string {
   return `{${cls} ${num}}`;
 }
 
+function pgnUserComment(text: string | undefined): string {
+  if (!text) return "";
+  const clean = text.replace(/[{}]/g, "").replace(/\s+/g, " ").trim();
+  return clean ? `{${clean}}` : "";
+}
+
+function pushSan(
+  tokens: string[],
+  ply: number,
+  san: string,
+  opts: { ravStart: boolean; nag?: ReviewVariationNode["nag"]; comment?: string }
+) {
+  const moveNumber = Math.floor(ply / 2) + 1;
+  if (ply % 2 === 0) tokens.push(`${moveNumber}.`);
+  else if (opts.ravStart) tokens.push(`${moveNumber}...`);
+  tokens.push(`${san}${opts.nag ? NAG_GLYPH[opts.nag] : ""}`);
+  const comment = pgnUserComment(opts.comment);
+  if (comment) tokens.push(comment);
+}
+
+/** One variation line, with nested alternatives in parentheses. */
+function emitVariationLine(
+  node: ReviewVariationNode,
+  ply: number,
+  ravStart: boolean
+): string {
+  const tokens: string[] = [];
+  pushSan(tokens, ply, node.san, {
+    ravStart,
+    nag: node.nag,
+    comment: node.comment,
+  });
+  const rest = emitVariationChildren(node.children, ply + 1);
+  return [tokens.join(" "), rest].filter(Boolean).join(" ");
+}
+
+function emitVariationChildren(children: ReviewVariationNode[], ply: number): string {
+  if (children.length === 0) return "";
+  const [primary, ...alts] = children;
+  if (!primary) return "";
+  const tokens: string[] = [];
+  pushSan(tokens, ply, primary.san, {
+    ravStart: false,
+    nag: primary.nag,
+    comment: primary.comment,
+  });
+  const altText = alts
+    .map((alt) => `(${emitVariationLine(alt, ply, true)})`)
+    .join(" ");
+  const continuation = emitVariationChildren(primary.children, ply + 1);
+  return [tokens.join(" "), altText, continuation].filter(Boolean).join(" ");
+}
+
 /**
  * Rebuild the PGN with per-move annotations. Headers are filtered (no literal "null" spam),
  * dates normalized to YYYY.MM.DD, then seven-tag roster first — for ChessBase / Fritz.
+ * Variation trees are written as parenthesized lines and do not replace the played game.
  */
 export function buildAnnotatedPgn(
   parsed: ParsedGameForReview,
-  moves: ReviewedMove[]
+  moves: ReviewedMove[],
+  variations?: ReviewVariationTree
 ): string {
   const nl = "\r\n";
   const exportHeaders = finalizeHeadersForExport(parsed.headers);
@@ -139,6 +199,16 @@ export function buildAnnotatedPgn(
     if (rm) {
       tokens.push(buildDesktopFriendlyComment(rm));
     }
+    const branches = variations?.[i] ?? [];
+    for (const branch of branches) {
+      tokens.push(`(${emitVariationLine(branch, i, true)})`);
+    }
+  }
+
+  const continuation = variations?.[parsed.san.length];
+  if (continuation && continuation.length > 0) {
+    const tail = emitVariationChildren(continuation, parsed.san.length);
+    if (tail) tokens.push(tail);
   }
 
   const result = exportHeaders.Result ?? "*";

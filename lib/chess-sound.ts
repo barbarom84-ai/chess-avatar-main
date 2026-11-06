@@ -1,11 +1,12 @@
-export type SoundPackId = "classic" | "constellation" | "encre-jade" | "abysse" | "horlogerie";
+export type SoundPackId = "classic" | "constellation" | "encre-jade" | "abysse" | "horlogerie" | "chats";
 
 function resolvePack(pack?: SoundPackId): SoundPackId {
   if (
     pack === "constellation" ||
     pack === "encre-jade" ||
     pack === "abysse" ||
-    pack === "horlogerie"
+    pack === "horlogerie" ||
+    pack === "chats"
   ) {
     return pack;
   }
@@ -138,6 +139,12 @@ export function playChessMoveSound(pack?: SoundPackId): void {
     case "horlogerie":
       playSequence([], [{ at: 0, duration: 0.016, volume: 0.22, freq: 1900, q: 5 }]);
       return;
+    case "chats":
+      playSequence([
+        { type: "sine", freq: 220, to: 150, at: 0, duration: 0.09, volume: 0.04, decay: true },
+        { type: "triangle", freq: 330, at: 0.015, duration: 0.05, volume: 0.012, decay: true },
+      ]);
+      return;
     default:
       playSequence([{ type: "sine", freq: 520, at: 0, duration: 0.06, volume: 0.04 }]);
   }
@@ -168,6 +175,12 @@ export function playClockLowTimeWarning(pack?: SoundPackId): void {
       playSequence([], [
         { at: 0, duration: 0.016, volume: 0.2, freq: 1900, q: 5 },
         { at: 0.12, duration: 0.016, volume: 0.2, freq: 1600, q: 5 },
+      ]);
+      return;
+    case "chats":
+      playSequence([], [
+        { at: 0, duration: 0.02, volume: 0.18, freq: 320, q: 0.8 },
+        { at: 0.12, duration: 0.02, volume: 0.18, freq: 260, q: 0.8 },
       ]);
       return;
     default:
@@ -202,6 +215,12 @@ export function playChessCheckSound(pack?: SoundPackId): void {
       playSequence([
         { type: "triangle", freq: 880, at: 0, duration: 0.12, volume: 0.045 },
         { type: "triangle", freq: 1174, at: 0.1, duration: 0.16, volume: 0.04 },
+      ]);
+      return;
+    case "chats":
+      playSequence([
+        { type: "square", freq: 330, at: 0, duration: 0.05, volume: 0.03 },
+        { type: "square", freq: 494, at: 0.07, duration: 0.07, volume: 0.03 },
       ]);
       return;
     default:
@@ -243,6 +262,13 @@ export function playChessGameEndSound(pack?: SoundPackId): void {
         { type: "triangle", freq: 523, at: 0.3, duration: 0.22, volume: 0.045 },
       ]);
       return;
+    case "chats":
+      playSequence([
+        { type: "square", freq: 392, at: 0, duration: 0.08, volume: 0.03 },
+        { type: "square", freq: 330, at: 0.1, duration: 0.08, volume: 0.03 },
+        { type: "square", freq: 262, at: 0.2, duration: 0.16, volume: 0.03 },
+      ]);
+      return;
     default:
       playSequence([
         { type: "triangle", freq: 784, at: 0, duration: 0.12, volume: 0.05 },
@@ -276,6 +302,12 @@ export function playPvpRequestSound(pack?: SoundPackId): void {
       playSequence([
         { type: "triangle", freq: 659, at: 0, duration: 0.08, volume: 0.03 },
         { type: "triangle", freq: 880, at: 0.09, duration: 0.1, volume: 0.028 },
+      ]);
+      return;
+    case "chats":
+      playSequence([
+        { type: "triangle", freq: 349, at: 0, duration: 0.06, volume: 0.03 },
+        { type: "triangle", freq: 440, at: 0.08, duration: 0.08, volume: 0.028 },
       ]);
       return;
     default:

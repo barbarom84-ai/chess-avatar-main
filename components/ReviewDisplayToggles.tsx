@@ -12,6 +12,8 @@ const TOGGLES: ReviewUiPrefKey[] = [
   "keyMoments",
   "evalGraph",
   "coachAnalysis",
+  "engineMove",
+  "openingBrief",
 ];
 
 export default function ReviewDisplayToggles({
@@ -30,6 +32,8 @@ export default function ReviewDisplayToggles({
     keyMoments: t.review.keyMomentsTitle,
     evalGraph: t.review.layout.tabGraph,
     coachAnalysis: t.review.coach.title,
+    engineMove: t.review.engineMove.show,
+    openingBrief: t.review.openingBrief.show,
   };
 
   useEffect(() => {
