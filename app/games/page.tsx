@@ -4,6 +4,7 @@ import {
   useState,
   useEffect,
   useRef,
+  useCallback,
   type ChangeEvent,
   type ReactNode,
 } from "react";
@@ -46,7 +47,15 @@ import {
   parsePgnFileForGames,
   splitPgnDatabase,
   parsePgnTagInBlock,
+  tryBuildCloudSavePayloadFromPgn,
+  tryBuildCloudSavePayloadFromSide,
+  type PgnGameSavePayload,
 } from "@/lib/pgn-import";
+import { isDbGameAnalyzed } from "@/lib/game-analyzed-badge";
+import {
+  getMonthThemeSummary,
+  type MonthThemeRow,
+} from "@/lib/review-themes-month";
 import PgnImportCard from "@/components/PgnImportCard";
 import UpgradeModal from "@/components/UpgradeModal";
 
@@ -65,6 +74,31 @@ function matchupTitleFromStoredGame(game: DbGame): string {
     return `${w} vs ${b}`;
   }
   return game.opponent_name;
+}
+
+function buildPlatformSavePayload(
+  pgn: string,
+  username: string,
+  platform: "lichess" | "chesscom"
+): PgnGameSavePayload | null {
+  const fromName = tryBuildCloudSavePayloadFromPgn(pgn, username);
+  if (fromName) {
+    return { ...fromName, opponentPlatform: platform };
+  }
+  const block = splitPgnDatabase(pgn.trim())[0];
+  if (!block) return null;
+  const u = username.trim().toLowerCase();
+  const white = parsePgnTagInBlock(block, "White")?.trim() ?? "";
+  const black = parsePgnTagInBlock(block, "Black")?.trim() ?? "";
+  if (white.toLowerCase() === u) {
+    const p = tryBuildCloudSavePayloadFromSide(pgn, "white");
+    if (p) return { ...p, opponentPlatform: platform };
+  }
+  if (black.toLowerCase() === u) {
+    const p = tryBuildCloudSavePayloadFromSide(pgn, "black");
+    if (p) return { ...p, opponentPlatform: platform };
+  }
+  return null;
 }
 
 const GameReviewer = dynamic(() => import("@/components/GameReviewer"), {
@@ -92,6 +126,7 @@ export default function GamesPage() {
   // Active PGN being reviewed inline (either a saved game or an ad-hoc import).
   const [reviewPgn, setReviewPgn] = useState<string | null>(null);
   const [reviewSandbox, setReviewSandbox] = useState(false);
+  const [reviewForceKey, setReviewForceKey] = useState(0);
   const [reviewSourceLabel, setReviewSourceLabel] = useState<string>("");
   const [showUpgrade, setShowUpgrade] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
@@ -104,6 +139,7 @@ export default function GamesPage() {
   const reviewCacheUserId = isPremium ? userId : null;
 
   const openReviewForGame = (game: DbGame) => {
+    setReviewForceKey(0);
     setSelectedGame(game);
     setReviewSourceLabel(matchupTitleFromStoredGame(game));
     setReviewSandbox(false);
@@ -111,6 +147,7 @@ export default function GamesPage() {
   };
 
   const openReviewForAdhoc = (pgn: string) => {
+    setReviewForceKey(0);
     setSelectedGame(null);
     setReviewSourceLabel(t.review.import.adhocLabel);
     setReviewSandbox(false);
@@ -118,6 +155,7 @@ export default function GamesPage() {
   };
 
   const openFreeAnalysis = () => {
+    setReviewForceKey(0);
     setSelectedGame(null);
     setReviewSourceLabel(t.review.sandbox.title);
     setReviewPgn(null);
@@ -140,14 +178,22 @@ export default function GamesPage() {
   const [pgnSelectedFile, setPgnSelectedFile] = useState<File | null>(null);
   const [pgnImporting, setPgnImporting] = useState(false);
 
-  useEffect(() => {
-    loadGames();
-    loadStats();
-  }, []);
+  const [platformImportUser, setPlatformImportUser] = useState("");
+  const [platformImportKind, setPlatformImportKind] = useState<"lichess" | "chesscom">(
+    "lichess"
+  );
+  const [platformImporting, setPlatformImporting] = useState(false);
+  const [monthThemes, setMonthThemes] = useState<MonthThemeRow[]>([]);
 
-  useEffect(() => {
-    applyFilters();
-  }, [games, searchTerm, filterResult, gameKindFilter]);
+  const analyzedBadge = (game: DbGame) =>
+    isDbGameAnalyzed(game) ? (
+      <Badge
+        variant="outline"
+        className="text-xs border-cyan-500/50 text-cyan-300 shrink-0"
+      >
+        {t.games.analyzedBadge}
+      </Badge>
+    ) : null;
 
   function matchesArenaAwareResult(
     game: DbGame,
@@ -162,7 +208,7 @@ export default function GamesPage() {
     return game.result === filter;
   }
 
-  const loadGames = async () => {
+  const loadGames = useCallback(async () => {
     setLoading(true);
     try {
       const data = await getUserGames();
@@ -172,12 +218,39 @@ export default function GamesPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  const loadStats = async () => {
+  const loadStats = useCallback(async () => {
     const data = await getGamesStats();
     setStats(data);
-  };
+  }, []);
+
+  const handleSavedToGamesCloud = useCallback(
+    (game?: DbGame) => {
+      if (game) {
+        setSelectedGame((prev) =>
+          prev && prev.id === game.id ? { ...prev, ...game } : prev ?? game
+        );
+      }
+      void loadGames();
+      void loadStats();
+    },
+    [loadGames, loadStats]
+  );
+
+  useEffect(() => {
+    void loadGames();
+    void loadStats();
+  }, [loadGames, loadStats]);
+
+  useEffect(() => {
+    applyFilters();
+  }, [games, searchTerm, filterResult, gameKindFilter]);
+
+  useEffect(() => {
+    if (reviewPgn || reviewSandbox) return;
+    setMonthThemes(getMonthThemeSummary(5));
+  }, [reviewPgn, reviewSandbox, games.length]);
 
   const handlePgnFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
@@ -268,6 +341,87 @@ export default function GamesPage() {
       toast.error(t.games.importPgnGenericError);
     } finally {
       setPgnImporting(false);
+    }
+  };
+
+  const handlePlatformImport = async () => {
+    const username = platformImportUser.trim();
+    if (!username) {
+      toast.error(t.games.platformImportUser);
+      return;
+    }
+    setPlatformImporting(true);
+    try {
+      const endpoint =
+        platformImportKind === "lichess"
+          ? `/api/lichess?username=${encodeURIComponent(username)}`
+          : `/api/chesscom?username=${encodeURIComponent(username)}`;
+      const response = await fetch(endpoint);
+      const data: unknown = await response.json().catch(() => null);
+
+      if (platformImportKind === "lichess") {
+        if (!response.ok) throw new Error(t.errors.lichessPlayerNotFound);
+      } else if (
+        !response.ok ||
+        !data ||
+        typeof data !== "object" ||
+        ("error" in data && (data as { error?: string }).error)
+      ) {
+        const errKey =
+          data && typeof data === "object" && "errorKey" in data
+            ? (data as { errorKey?: string }).errorKey
+            : undefined;
+        const msg =
+          errKey && errKey in t.errors
+            ? (t.errors as Record<string, string>)[errKey]
+            : data &&
+                typeof data === "object" &&
+                "error" in data &&
+                typeof (data as { error?: string }).error === "string"
+              ? (data as { error: string }).error
+              : t.errors.genericError;
+        throw new Error(msg);
+      }
+
+      if (!data || typeof data !== "object" || !Array.isArray((data as { games?: unknown }).games)) {
+        throw new Error(t.games.platformImportEmpty);
+      }
+
+      const gamesData = (data as { games: { pgn?: string }[] }).games;
+      if (gamesData.length === 0) {
+        toast.error(t.games.platformImportEmpty);
+        return;
+      }
+
+      const saved: DbGame[] = [];
+      for (const g of gamesData.slice(0, 5)) {
+        const pgn = typeof g.pgn === "string" ? g.pgn.trim() : "";
+        if (!pgn) continue;
+        const payload = buildPlatformSavePayload(pgn, username, platformImportKind);
+        if (!payload) continue;
+        try {
+          const row = await saveGameToCloud(payload);
+          if (row) saved.push(row);
+        } catch {
+          // continue with remaining games
+        }
+      }
+
+      if (saved.length === 0) {
+        toast.error(t.games.platformImportEmpty);
+        return;
+      }
+
+      await loadGames();
+      await loadStats();
+      toast.success(
+        t.games.platformImportSuccess.replace("{count}", String(saved.length))
+      );
+      openReviewForGame(saved[0]);
+    } catch {
+      toast.error(t.games.platformImportFailed);
+    } finally {
+      setPlatformImporting(false);
     }
   };
 
@@ -499,11 +653,23 @@ export default function GamesPage() {
                     <span>{formatDate(selectedGame.created_at)}</span>
                     <span>•</span>
                     {getGameResultBadge(selectedGame)}
+                    {analyzedBadge(selectedGame)}
                   </div>
                 )}
               </div>
             </div>
             <div className="flex items-center gap-2">
+              {selectedGame && isDbGameAnalyzed(selectedGame) && (
+                <Button
+                  type="button"
+                  onClick={() => setReviewForceKey(Date.now())}
+                  variant="outline"
+                  size="sm"
+                  className="h-7 border-cyan-500/50 text-cyan-300 hover:bg-cyan-500/10"
+                >
+                  {t.games.reanalyze}
+                </Button>
+              )}
               {selectedGame && (
                 <Button
                   onClick={() => downloadPGN(selectedGame)}
@@ -520,7 +686,11 @@ export default function GamesPage() {
 
           <div className="flex-1 min-h-0">
           <GameReviewer
-            key={reviewSandbox && !reviewPgn ? "sandbox" : reviewPgn ?? "sandbox"}
+            key={
+              reviewSandbox && !reviewPgn
+                ? "sandbox"
+                : `${reviewPgn ?? "sandbox"}-${reviewForceKey}`
+            }
             pgn={reviewPgn ?? ""}
             sandbox={reviewSandbox && !reviewPgn}
             isPremium={isPremium}
@@ -530,6 +700,7 @@ export default function GamesPage() {
             onRequestUpgrade={() => setShowUpgrade(true)}
             showSavedInGamesList={!!selectedGame}
             authUserId={userId}
+            existingCloudGameId={selectedGame?.id ?? null}
             reviewCloudSavePlayerHint={null}
             opponentCoachConfig={selectedGame?.bot_config ?? null}
             cloudSaveContext={{
@@ -539,10 +710,7 @@ export default function GamesPage() {
                   : undefined,
               emailLocalPart: email?.split("@")[0] ?? null,
             }}
-            onSavedToGamesCloud={() => {
-              void loadGames();
-              void loadStats();
-            }}
+            onSavedToGamesCloud={handleSavedToGamesCloud}
           />
         </div>
 
@@ -581,6 +749,44 @@ export default function GamesPage() {
             </p>
           </div>
           <PgnImportCard onPgnReady={openReviewForAdhoc} />
+          <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-3 space-y-2">
+            <p className="text-sm font-medium text-cyan-200">{t.games.platformImportTitle}</p>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <Input
+                value={platformImportUser}
+                onChange={(e) => setPlatformImportUser(e.target.value)}
+                placeholder={t.games.platformImportUser}
+                className="bg-slate-900 border-slate-700 text-slate-200 h-9"
+                disabled={platformImporting}
+              />
+              <select
+                value={platformImportKind}
+                onChange={(e) =>
+                  setPlatformImportKind(e.target.value as "lichess" | "chesscom")
+                }
+                disabled={platformImporting}
+                className="flex h-9 rounded-md border border-slate-700 bg-slate-900 px-3 text-sm text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/50 disabled:opacity-50 sm:min-w-[8.5rem]"
+              >
+                <option value="lichess">{t.games.platformImportLichess}</option>
+                <option value="chesscom">{t.games.platformImportChesscom}</option>
+              </select>
+              <Button
+                type="button"
+                onClick={() => void handlePlatformImport()}
+                disabled={platformImporting || !platformImportUser.trim()}
+                className="bg-cyan-600 hover:bg-cyan-500 h-9 shrink-0"
+              >
+                {platformImporting ? (
+                  <>
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    {t.analyzing}
+                  </>
+                ) : (
+                  t.games.platformImportButton
+                )}
+              </Button>
+            </div>
+          </div>
           <Button
             type="button"
             variant="outline"
@@ -653,6 +859,36 @@ export default function GamesPage() {
         <p className="text-xs text-slate-500 text-center -mt-2">
           {t.games.statsExcludeArena}
         </p>
+
+        <Card className="bg-slate-900 border-violet-500/20">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm text-violet-200">
+              {t.review.themes.monthTitle}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-0">
+            {monthThemes.length === 0 ? (
+              <p className="text-xs text-slate-500">{t.review.themes.monthEmpty}</p>
+            ) : (
+              <ul className="space-y-1">
+                {monthThemes.map((th) => (
+                  <li
+                    key={th.theme}
+                    className="flex items-center justify-between text-sm text-slate-200"
+                  >
+                    <span>
+                      {(t.review.themes as Record<string, string>)[th.theme] ??
+                        th.theme}
+                    </span>
+                    <span className="text-slate-400 text-xs">
+                      ×{th.count} · {th.totalCpl} cpl
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
 
         {/* Filtres et Recherche */}
         <Card className="bg-slate-900 border-cyan-500/20">
@@ -847,6 +1083,7 @@ export default function GamesPage() {
                             <div className={`flex items-center gap-2 mb-1 ${compactMobile ? "flex-wrap" : ""}`}>
                               <h3 className={`font-semibold text-slate-200 ${compactMobile ? "text-sm truncate max-w-[140px]" : ""}`}>{game.opponent_name}</h3>
                               {getGameResultBadge(game)}
+                              {analyzedBadge(game)}
                               {game.opponent_platform && (
                                 <Badge variant="outline" className="text-xs">
                                   {game.opponent_platform}

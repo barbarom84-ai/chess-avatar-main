@@ -25,6 +25,7 @@
     "build:setup": "node scripts/build-setup.mjs",
     "sync:chessavatar": "node scripts/sync-chessavatar-wasm.mjs",
     "sync:chessavatar-native": "node scripts/sync-chessavatar-native.mjs",
+    "sync:stockfish": "node scripts/sync-stockfish-wasm.mjs",
     "build:chessavatar": "node scripts/sync-chessavatar-wasm.mjs",
     "build:engine-pack": "node scripts/sync-chessavatar-native.mjs && npm run build:engine && npm run build:setup",
     "verify:chessavatar": "node scripts/verify-chessavatar-wasm.mjs",

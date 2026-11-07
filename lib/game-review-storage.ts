@@ -39,7 +39,7 @@ export async function saveReview(args: {
 }): Promise<void> {
   if (!isSupabaseConfigured || !supabase) return;
   try {
-    await supabase.from("game_reviews").upsert(
+    const { error } = await supabase.from("game_reviews").upsert(
       {
         user_id: args.userId,
         pgn_hash: args.pgnHash,
@@ -48,7 +48,10 @@ export async function saveReview(args: {
       },
       { onConflict: "user_id,pgn_hash,depth" }
     );
-  } catch {
-    // best-effort
+    if (error) {
+      console.error("saveReview failed:", error.message, error.code);
+    }
+  } catch (err) {
+    console.error("saveReview exception:", err);
   }
 }

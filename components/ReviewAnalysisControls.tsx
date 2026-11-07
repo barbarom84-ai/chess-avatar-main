@@ -6,9 +6,13 @@ import {
   type AnalysisStrictnessId,
 } from "@/lib/analysis-profiles";
 import { type CoachToneId } from "@/lib/coach-tone";
+import {
+  isStockfishEngineId,
+  type StockfishEngineId,
+} from "@/lib/stockfish-engine-preference";
 
 const SELECT_CLASS =
-  "h-7 max-w-[8.5rem] rounded-md border border-slate-700 bg-slate-950 px-1.5 text-[11px] text-slate-200 focus:outline-none focus:ring-2 focus:ring-cyan-500/40";
+  "h-7 max-w-[9.5rem] rounded-md border border-slate-700 bg-slate-950 px-1.5 text-[11px] text-slate-200 focus:outline-none focus:ring-2 focus:ring-cyan-500/40";
 
 export default function ReviewAnalysisControls({
   analysisStrictness,
@@ -18,6 +22,8 @@ export default function ReviewAnalysisControls({
   onPremiumDepthChange,
   freeDepth,
   premiumDepthOptions,
+  stockfishEngine,
+  onStockfishEngineChange,
   coachTone,
   onCoachToneChange,
 }: {
@@ -28,47 +34,65 @@ export default function ReviewAnalysisControls({
   onPremiumDepthChange: (value: number) => void;
   freeDepth: number;
   premiumDepthOptions: readonly number[];
+  stockfishEngine: StockfishEngineId;
+  onStockfishEngineChange: (value: StockfishEngineId) => void;
   coachTone: CoachToneId;
   onCoachToneChange: (value: CoachToneId) => void;
 }) {
   const { t } = useLanguage();
+  const s = t.review.analysisSettings;
 
   return (
     <>
-      <Label className="sr-only">{t.review.analysisSettings.strictnessLabel}</Label>
+      <Label className="sr-only">{s.strictnessLabel}</Label>
       <select
         className={SELECT_CLASS}
         value={analysisStrictness}
         onChange={(e) =>
           onStrictnessChange(e.target.value as AnalysisStrictnessId)
         }
-        aria-label={t.review.analysisSettings.strictnessLabel}
+        aria-label={s.strictnessLabel}
         title={
           analysisStrictness === "relaxed"
-            ? t.review.analysisSettings.strictnessHintRelaxed
+            ? s.strictnessHintRelaxed
             : analysisStrictness === "standard"
-              ? t.review.analysisSettings.strictnessHintStandard
-              : t.review.analysisSettings.strictnessHintStrict
+              ? s.strictnessHintStandard
+              : s.strictnessHintStrict
         }
       >
-        <option value="relaxed">{t.review.analysisSettings.strictnessRelaxed}</option>
-        <option value="standard">{t.review.analysisSettings.strictnessStandard}</option>
-        <option value="strict">{t.review.analysisSettings.strictnessStrict}</option>
+        <option value="relaxed">{s.strictnessRelaxed}</option>
+        <option value="standard">{s.strictnessStandard}</option>
+        <option value="strict">{s.strictnessStrict}</option>
+      </select>
+
+      <Label className="sr-only">{s.engineLabel}</Label>
+      <select
+        className={SELECT_CLASS}
+        value={stockfishEngine}
+        onChange={(e) => {
+          const next = e.target.value;
+          if (isStockfishEngineId(next)) onStockfishEngineChange(next);
+        }}
+        aria-label={s.engineLabel}
+        title={s.engineHint}
+      >
+        <option value="sf19">{s.engineSf19}</option>
+        <option value="legacy">{s.engineLegacy}</option>
       </select>
 
       {isPremium ? (
         <>
-          <Label className="sr-only">{t.review.analysisSettings.depthLabel}</Label>
+          <Label className="sr-only">{s.depthLabel}</Label>
           <select
             className={SELECT_CLASS}
             value={premiumDepth}
             onChange={(e) => onPremiumDepthChange(Number(e.target.value))}
-            aria-label={t.review.analysisSettings.depthLabel}
-            title={t.review.analysisSettings.depthHintPremium}
+            aria-label={s.depthLabel}
+            title={s.depthHintPremium}
           >
             {premiumDepthOptions.map((d) => (
               <option key={d} value={d}>
-                {t.review.analysisSettings.depthOption.replace("{n}", String(d))}
+                {s.depthOption.replace("{n}", String(d))}
               </option>
             ))}
           </select>
@@ -76,22 +100,22 @@ export default function ReviewAnalysisControls({
       ) : (
         <span
           className="inline-flex h-7 items-center rounded-md border border-slate-800 bg-slate-950/80 px-2 text-[11px] text-slate-400"
-          title={t.review.analysisSettings.depthLocked.replace("{n}", String(freeDepth))}
+          title={s.depthLocked.replace("{n}", String(freeDepth))}
         >
-          {t.review.analysisSettings.depthOption.replace("{n}", String(freeDepth))}
+          {s.depthOption.replace("{n}", String(freeDepth))}
         </span>
       )}
 
-      <Label className="sr-only">{t.review.analysisSettings.coachToneLabel}</Label>
+      <Label className="sr-only">{s.coachToneLabel}</Label>
       <select
         className={SELECT_CLASS}
         value={coachTone}
         onChange={(e) => onCoachToneChange(e.target.value as CoachToneId)}
-        aria-label={t.review.analysisSettings.coachToneLabel}
+        aria-label={s.coachToneLabel}
       >
-        <option value="pedagogical">{t.review.analysisSettings.coachTonePedagogical}</option>
-        <option value="concise">{t.review.analysisSettings.coachToneConcise}</option>
-        <option value="witty">{t.review.analysisSettings.coachToneWitty}</option>
+        <option value="pedagogical">{s.coachTonePedagogical}</option>
+        <option value="concise">{s.coachToneConcise}</option>
+        <option value="witty">{s.coachToneWitty}</option>
       </select>
     </>
   );

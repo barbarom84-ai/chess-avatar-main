@@ -1,9 +1,22 @@
 import type { ParsedGameForReview, ReviewedMove } from "./game-review";
+import { classificationToNag } from "./classification-nag";
 import {
   NAG_GLYPH,
   type ReviewVariationNode,
   type ReviewVariationTree,
 } from "./review-variation-tree";
+
+export type AnnotatedPgnExportOptions = {
+  /** Append !, ?, !!, ??, ?! on mainline moves from classification. Default true. */
+  includeNags?: boolean;
+  /**
+   * Add `{[%eval …]}` comments (ChessBase / Lichess style). Off by default —
+   * some older Fritz builds choke on `%` inside comments.
+   */
+  includeEvalTag?: boolean;
+  /** Keep desktop-friendly `{Best +0.29}` comments. Default true. */
+  includeClassComments?: boolean;
+};
 
 /**
  * PGN seven-tag / header value escaping: backslash and double-quote must be escaped.
@@ -120,6 +133,20 @@ function buildDesktopFriendlyComment(rm: ReviewedMove): string {
   return `{${cls} ${num}}`;
 }
 
+function buildEvalTagComment(rm: ReviewedMove): string {
+  if (
+    rm.isMatePlayer &&
+    rm.playerMateInMoves !== undefined &&
+    rm.playerMateInMoves !== 0
+  ) {
+    const n = Math.abs(rm.playerMateInMoves);
+    const sign = rm.playerMateInMoves > 0 ? "" : "-";
+    return `{[%eval #${sign}${n}]}`;
+  }
+  const v = clamp(rm.playerEval, -99, 99);
+  return `{[%eval ${v.toFixed(2)}]}`;
+}
+
 function pgnUserComment(text: string | undefined): string {
   if (!text) return "";
   const clean = text.replace(/[{}]/g, "").replace(/\s+/g, " ").trim();
@@ -181,8 +208,13 @@ function emitVariationChildren(children: ReviewVariationNode[], ply: number): st
 export function buildAnnotatedPgn(
   parsed: ParsedGameForReview,
   moves: ReviewedMove[],
-  variations?: ReviewVariationTree
+  variations?: ReviewVariationTree,
+  options?: AnnotatedPgnExportOptions
 ): string {
+  const includeNags = options?.includeNags !== false;
+  const includeEvalTag = options?.includeEvalTag === true;
+  const includeClassComments = options?.includeClassComments !== false;
+
   const nl = "\r\n";
   const exportHeaders = finalizeHeadersForExport(parsed.headers);
   const headerLines = orderedHeaderEntries(exportHeaders).map(
@@ -194,10 +226,17 @@ export function buildAnnotatedPgn(
   for (let i = 0; i < parsed.san.length; i++) {
     const moveNum = Math.floor(i / 2) + 1;
     if (i % 2 === 0) tokens.push(`${moveNum}.`);
-    tokens.push(parsed.san[i]);
     const rm = moves[i];
+    const nag =
+      includeNags && rm ? classificationToNag(rm.classification) : undefined;
+    tokens.push(`${parsed.san[i]}${nag ? NAG_GLYPH[nag] : ""}`);
     if (rm) {
-      tokens.push(buildDesktopFriendlyComment(rm));
+      if (includeClassComments) {
+        tokens.push(buildDesktopFriendlyComment(rm));
+      }
+      if (includeEvalTag) {
+        tokens.push(buildEvalTagComment(rm));
+      }
     }
     const branches = variations?.[i] ?? [];
     for (const branch of branches) {

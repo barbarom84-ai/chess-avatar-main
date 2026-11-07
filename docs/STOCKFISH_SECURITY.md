@@ -1,6 +1,6 @@
 # Stockfish in the browser — security notes
 
-Chess Avatar runs Stockfish as a **Web Worker** (`/stockfish.js` + WASM), not as a child process on the server.
+Chess Avatar runs Stockfish as a **Web Worker** (default `/stockfish-19-lite-single.js` + WASM, or legacy `/stockfish.js`), not as a child process on the server. Refresh the SF19 files with `npm run sync:stockfish`.
 
 ## Content Security Policy
 

@@ -87,11 +87,20 @@ export function usePositionTopLines(options: {
   useEffect(() => {
     stockfishClient.acquire();
     let cancelled = false;
-    void stockfishClient.waitUntilReady().then((ok) => {
-      if (!cancelled) setEngineReady(ok);
+    const syncReady = () => {
+      void stockfishClient.waitUntilReady().then((ok) => {
+        if (!cancelled) setEngineReady(ok);
+      });
+    };
+    syncReady();
+    const unsub = stockfishClient.onEngineChange(() => {
+      if (cancelled) return;
+      setEngineReady(false);
+      syncReady();
     });
     return () => {
       cancelled = true;
+      unsub();
       stockfishClient.release();
       setEngineReady(false);
     };

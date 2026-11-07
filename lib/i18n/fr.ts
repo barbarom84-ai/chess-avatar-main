@@ -673,6 +673,16 @@ export const fr = {
       arenaOutcomeBlack: "0-1 (noirs)",
       arenaOutcomeDraw: "Nulle",
       colorArenaBots: "Bot vs bot",
+      analyzedBadge: "Analysée",
+      reanalyze: "Re-analyser",
+      platformImportTitle: "Importer depuis Lichess ou Chess.com",
+      platformImportUser: "Pseudo",
+      platformImportLichess: "Lichess",
+      platformImportChesscom: "Chess.com",
+      platformImportButton: "Importer et analyser",
+      platformImportSuccess: "{count} partie(s) importée(s) — ouverture de la plus récente.",
+      platformImportEmpty: "Aucune partie avec PGN valide pour ce pseudo.",
+      platformImportFailed: "Import impossible. Vérifiez le pseudo et réessayez.",
     },
     
     // Guide Page (UCI creator guide)
@@ -1082,6 +1092,11 @@ export const fr = {
         chessAvatarWeakShort: "Bot fort — préférez Stockfish",
         chessAvatarWeakHint:
           "ChessAvatar en WASM atteint ~profondeur 10–12 (≈1800–2200 Elo). Pour un bot à 2600+ Elo, choisissez Stockfish ou Auto.",
+        stockfishBuildLabel: "Version Stockfish (navigateur)",
+        stockfishBuildSf19: "Stockfish 19",
+        stockfishBuildLegacy: "Classique",
+        stockfishBuildHint:
+          "Stockfish 19 est la build WASM légère actuelle. Classique conserve l’ancienne build du site.",
       },
       personalities: {
         personalitiesTab: "Personnalités",
@@ -1904,6 +1919,12 @@ export const fr = {
       saveToCloudNeedName:
         "Impossible de deviner votre camp : renseignez le pseudo exactement comme dans [White] ou [Black] du PGN.",
       saveToCloudSupabase: "La sauvegarde cloud n'est pas configurée sur cette instance.",
+      autoSaveAnalysisSuccess:
+        "Analyse enregistrée dans Parties (PGN annoté).",
+      autoSaveAnalysisSkippedName:
+        "Analyse terminée. Choisissez votre pseudo puis enregistrez pour garder le PGN annoté dans Parties.",
+      reanalyzeAfterSettings:
+        "Paramètres moteur mis à jour — nouvelle analyse en cours. L’analyse précédente a été conservée dans Parties si possible.",
       saveDialog: {
         title: "Enregistrer dans Parties",
         body: "Quel camp avez-vous joué ?",
@@ -2021,6 +2042,56 @@ export const fr = {
       movesTitle: "Coups",
       summaryTitle: "Résumé",
       keyMomentsTitle: "Moments clés",
+      swingMomentsTitle: "Où la partie bascule",
+      playableAlternativesTitle: "Coups jouables",
+      insightsMore: "Plus d’insights",
+      trainBlunderTitle: "S’entraîner sur un raté",
+      filterMyErrors: "Mes erreurs seulement",
+      filterMyErrorsHint: "Affiche inexactitudes+ de votre camp. [ / ] pour naviguer.",
+      exportIncludeEval: "Inclure [%eval] (ChessBase)",
+      depthCompareTitle: "Comparer les profondeurs",
+      depthCompareButton: "Comparer avec l’autre profondeur en cache",
+      depthCompareNeedCache: "Connectez-vous en Premium pour comparer deux caches.",
+      depthCompareMissing:
+        "Pas encore d’analyse en cache à profondeur {depth}. Relancez une analyse à cette profondeur puis réessayez.",
+      depthCompareResult:
+        "Profondeur {depthA}→{depthB} : {changed} coups changés ({up} plus indulgents, {down} plus sévères).",
+      coachPlan: {
+        title: "Plan du coach",
+        mainIdea: "Idée principale",
+        mainIdeaBody:
+          "Précision {accuracy} % — {goodMoves} bons coups, {errors} erreurs à retravailler.",
+        criticalFault: "Faute critique",
+        criticalFaultBody:
+          "Sur {move} ({classification}, Δ {swing}) — le moteur joue {best}.",
+        nextPlan: "Plan concret",
+        nextPlanBody:
+          "Priorité : {focus}. Rejouez {move} jusqu’à trouver le meilleur coup sans l’indice.",
+      },
+      phases: {
+        title: "Précision par phase",
+        opening: "Ouverture",
+        middlegame: "Milieu",
+        endgame: "Finale",
+      },
+      themes: {
+        title: "Thèmes coûteux (cette partie)",
+        monthTitle: "Thèmes récurrents du mois",
+        monthEmpty: "Analysez quelques parties pour construire votre rapport de motifs.",
+        king_safety: "Sécurité du roi",
+        tactics: "Tactique",
+        endgame: "Finales",
+        hanging_piece: "Pièces en prise",
+        pawn_structure: "Structure de pions",
+        missed_mate: "Mats manqués",
+      },
+      blunderPuzzle: {
+        title: "Trouvez le meilleur coup",
+        played: "Vous aviez joué {san}",
+        correct: "Bravo — c’était {san}",
+        wrong: "Pas celui-là. Indice : {san}",
+        close: "Fermer",
+      },
       evalGraph: "Évaluation",
       eval: "Éval",
       ply: "Coup",
@@ -2040,10 +2111,15 @@ export const fr = {
         strictnessHintStandard: "Équilibre entre exigence et lisibilité.",
         strictnessHintStrict:
           "Seuils serrés — pour les joueurs qui veulent la vérité moteur.",
+        engineLabel: "Moteur Stockfish",
+        engineSf19: "Stockfish 19",
+        engineLegacy: "Stockfish classique",
+        engineHint:
+          "Stockfish 19 (WASM léger) est plus fort. Classique = ancienne build multi-variantes du site.",
         depthLabel: "Profondeur Stockfish",
         depthOption: "Profondeur {n}",
-        depthHintPremium: "Plus profond = plus précis, analyse plus lente.",
-        depthLocked: "Profondeur fixe à {n} (Premium : choix 14–22).",
+        depthHintPremium: "Plus profond = plus précis, analyse plus lente (jusqu’à 30).",
+        depthLocked: "Profondeur fixe à {n} (Premium : choix 14–30).",
         coachToneLabel: "Ton du coach IA",
         coachTonePedagogical: "Pédagogique",
         coachToneConcise: "Concis",

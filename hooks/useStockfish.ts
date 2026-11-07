@@ -90,6 +90,14 @@ export function useStockfish() {
       setChessAvatarSearchStats(chessAvatarAllowed ? chessAvatarClient.searchStats : null);
     };
 
+    const syncStockfishReady = () => {
+      if (cancelled) return;
+      setIsReady(false);
+      void stockfishClient.waitUntilReady().then((ok) => {
+        if (!cancelled) setIsReady(ok);
+      });
+    };
+
     const readyPromise = chessAvatarAllowed
       ? Promise.all([
           stockfishClient.waitUntilReady(),
@@ -109,11 +117,13 @@ export function useStockfish() {
       syncReady();
     });
 
+    const unsubEngine = stockfishClient.onEngineChange(syncStockfishReady);
     const poll = setInterval(syncReady, 500);
 
     return () => {
       cancelled = true;
       clearInterval(poll);
+      unsubEngine();
       stockfishClient.release();
       if (chessAvatarAllowed) {
         chessAvatarClient.release();

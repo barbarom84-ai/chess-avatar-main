@@ -797,6 +797,66 @@ export async function saveGameToCloud(gameData: {
 }
 
 /**
+ * Remplace le PGN (et métadonnées dérivées) d’une partie déjà en base —
+ * utilisé après analyse pour y coller les annotations sans créer de doublon.
+ */
+export async function updateGamePgnInCloud(
+  gameId: string,
+  patch: {
+    pgn: string;
+    finalFen: string;
+    movesCount: number;
+  }
+): Promise<DbGame | null> {
+  if (!isSupabaseConfigured || !supabase) {
+    console.warn('Supabase non configuré');
+    return null;
+  }
+
+  try {
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      console.error('Utilisateur non authentifié');
+      return null;
+    }
+
+    // Let the DB trigger maintain updated_at — avoid client writes that some
+    // projects reject when the column is trigger-managed only.
+    const { data, error } = await supabase
+      .from('games')
+      .update({
+        pgn: patch.pgn,
+        final_fen: patch.finalFen,
+        moves_count: patch.movesCount,
+      })
+      .eq('id', gameId)
+      .eq('user_id', user.id)
+      .select()
+      .maybeSingle();
+
+    if (error) {
+      console.error('Erreur lors de la mise à jour du PGN:', error);
+      throw new Error(`Erreur de mise à jour: ${error.message}`);
+    }
+
+    if (!data) {
+      // 0 rows: wrong id, RLS, or game deleted — caller may fall back to insert.
+      console.warn('updateGamePgnInCloud: aucune ligne mise à jour', gameId);
+      return null;
+    }
+
+    return data as DbGame;
+  } catch (error) {
+    console.error('Erreur lors de la mise à jour:', error);
+    throw error;
+  }
+}
+
+/**
  * Récupérer toutes les parties de l'utilisateur
  */
 export async function getUserGames(limit?: number): Promise<DbGame[]> {

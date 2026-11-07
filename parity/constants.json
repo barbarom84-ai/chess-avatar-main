@@ -349,6 +349,26 @@
     {
       "id": "pvp-finished-games-direct-supabase",
       "description": "Android lit les parties PvP terminées directement dans la table pvp_games (pas de route HTTP dédiée côté web)."
+    },
+    {
+      "id": "account-stats-local",
+      "description": "Android recalcule les stats de parties sur l'appareil (parties bot locales incluses). GET /api/account/stats ne sert que pour Ascension, ligue et nombre d'avatars."
+    },
+    {
+      "id": "account-achievements-android-extra",
+      "description": "Android ajoute COMEBACK, EXPLORER et LIGHTNING aux 13 succès du dashboard web."
+    },
+    {
+      "id": "arena-web-overhaul-deferred",
+      "description": "L'Arena web (humains, Swiss/round-robin, séries, revue, reprise de tournoi) n'est pas portée sur Android sans décision produit. Android reste PLAY / SPECTATE / PLAYOFF."
+    },
+    {
+      "id": "board-scale-web-only",
+      "description": "La préférence globale de taille d'échiquier (75–140 %) existe seulement sur le web."
+    },
+    {
+      "id": "bot-engine-preference-web-only",
+      "description": "AccountPreferences.botEngine (chessavatar | stockfish | auto) n'est pas synchronisé sur Android."
     }
   ]
 }

@@ -70,6 +70,15 @@ export interface ReviewedMove {
   playerMateInMoves?: number;
   /** Local opening theory — no Stockfish eval for this ply. */
   isBook?: boolean;
+  /**
+   * Engine lines that remain "human-playable" (within ~0.6 pawns of best),
+   * including the best move. Empty when unavailable.
+   */
+  playableAlternatives?: {
+    uci: string;
+    san: string;
+    evalPawns: number;
+  }[];
 }
 
 export interface SideAccuracy extends GameAccuracyResult {
@@ -508,6 +517,30 @@ export async function analyzeParsedGameForReview(
         ? mateToWhitePov(second.mateInMoves, sideToMove)
         : undefined;
 
+    const playableAlternatives: ReviewedMove["playableAlternatives"] = [];
+    if (bestUci && bestSan) {
+      playableAlternatives.push({
+        uci: bestUci,
+        san: bestSan,
+        evalPawns: bestEvalWhite,
+      });
+    }
+    if (second?.move && !sameMove(second.move, bestUci)) {
+      const secondSan = uciToSan(fenBefore, second.move);
+      const secondEv = secondEvalWhite ?? bestEvalWhite;
+      if (
+        secondSan &&
+        Number.isFinite(secondEv) &&
+        Math.abs(secondEv - bestEvalWhite) <= 0.6
+      ) {
+        playableAlternatives.push({
+          uci: second.move,
+          san: secondSan,
+          evalPawns: secondEv,
+        });
+      }
+    }
+
     const reviewed = buildReviewedMove(
       {
         ply,
@@ -530,6 +563,8 @@ export async function analyzeParsedGameForReview(
         secondMateInMoves: secondMateInMovesWhite,
         opponentPrevLoss,
         previousUci: ply > 0 ? parsed.uci[ply - 1] : undefined,
+        playableAlternatives:
+          playableAlternatives.length > 0 ? playableAlternatives : undefined,
       },
       analysisStrictness
     );
@@ -750,6 +785,7 @@ export function buildReviewedMove(
     opponentPrevLoss?: number;
     /** Previous ply's UCI (recapture detection). */
     previousUci?: string;
+    playableAlternatives?: ReviewedMove["playableAlternatives"];
   },
   strictness: AnalysisStrictnessId = DEFAULT_ANALYSIS_STRICTNESS
 ): ReviewedMove {
@@ -810,6 +846,7 @@ export function buildReviewedMove(
     isMatePlayer: args.isMatePlayer,
     bestMateInMoves: args.bestMateInMoves,
     playerMateInMoves: args.playerMateInMoves,
+    playableAlternatives: args.playableAlternatives,
   };
 }
 
@@ -928,15 +965,43 @@ export function hashPgn(pgn: string): string {
 export const REVIEW_CLASSIFIER_VERSION = 2;
 
 /**
- * Cache key for persisted reviews: same game + strictness + depth + classifier
- * version can hit cloud cache.
+ * Stable fingerprint of a game for review-cache keys.
+ * Strips comments / variations / incidental headers so saving an annotated PGN
+ * back into `games` does not invalidate the just-written `game_reviews` row.
+ */
+export function canonicalizePgnForCacheKey(pgn: string): string {
+  if (!pgn || typeof pgn !== "string") return "";
+  try {
+    const game = new Chess();
+    game.loadPgn(pgn);
+    const h = game.getHeaders();
+    const white = (h.White ?? "?").trim();
+    const black = (h.Black ?? "?").trim();
+    const result = (h.Result ?? "*").trim();
+    const moves = game.history().join(" ");
+    return `${white}|${black}|${result}|${moves}`;
+  } catch {
+    // Fallback: drop `{comments}` and collapse whitespace.
+    return pgn
+      .replace(/\{[^}]*\}/g, " ")
+      .replace(/\([^)]*\)/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+}
+
+/**
+ * Cache key for persisted reviews: same game + strictness + depth + engine +
+ * classifier version can hit cloud cache.
  */
 export function hashReviewCacheKey(
   pgn: string,
   strictness: AnalysisStrictnessId,
-  depth: number
+  depth: number,
+  engineId: string = "legacy"
 ): string {
+  const canonical = canonicalizePgnForCacheKey(pgn);
   return hashPgn(
-    `${pgn}\nstrict=${strictness}\ndepth=${depth}\nclassifier=v${REVIEW_CLASSIFIER_VERSION}`
+    `${canonical}\nstrict=${strictness}\ndepth=${depth}\nengine=${engineId}\nclassifier=v${REVIEW_CLASSIFIER_VERSION}`
   );
 }

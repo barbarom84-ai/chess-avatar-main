@@ -671,6 +671,16 @@ export const en = {
       arenaOutcomeBlack: "0-1 (Black)",
       arenaOutcomeDraw: "Draw",
       colorArenaBots: "Bot vs bot",
+      analyzedBadge: "Analyzed",
+      reanalyze: "Re-analyze",
+      platformImportTitle: "Import from Lichess or Chess.com",
+      platformImportUser: "Username",
+      platformImportLichess: "Lichess",
+      platformImportChesscom: "Chess.com",
+      platformImportButton: "Import and analyze",
+      platformImportSuccess: "{count} game(s) imported — opening the latest for review.",
+      platformImportEmpty: "No games with a valid PGN for this username.",
+      platformImportFailed: "Import failed. Check the username and try again.",
     },
     
     // Guide Page (UCI creator guide)
@@ -1077,6 +1087,11 @@ export const en = {
         chessAvatarWeakShort: "Strong bot — prefer Stockfish",
         chessAvatarWeakHint:
           "ChessAvatar in WASM reaches ~depth 10–12 (≈1800–2200 Elo). For a 2600+ Elo bot, choose Stockfish or Auto.",
+        stockfishBuildLabel: "Stockfish version (browser)",
+        stockfishBuildSf19: "Stockfish 19",
+        stockfishBuildLegacy: "Classic",
+        stockfishBuildHint:
+          "Stockfish 19 is the current lite WASM build. Classic keeps the site’s older engine.",
       },
       personalities: {
         personalitiesTab: "Personalities",
@@ -1897,6 +1912,12 @@ export const en = {
       saveToCloudNeedName:
         "We could not infer your side: enter the handle exactly as in the [White] or [Black] header.",
       saveToCloudSupabase: "Cloud save is not configured on this instance.",
+      autoSaveAnalysisSuccess:
+        "Analysis saved to Games (annotated PGN).",
+      autoSaveAnalysisSkippedName:
+        "Analysis finished. Pick your handle, then save to keep the annotated PGN in Games.",
+      reanalyzeAfterSettings:
+        "Engine settings updated — re-analyzing. The previous analysis was kept in Games when possible.",
       saveDialog: {
         title: "Save to Games list",
         body: "Which side did you play?",
@@ -2014,6 +2035,56 @@ export const en = {
       movesTitle: "Moves",
       summaryTitle: "Summary",
       keyMomentsTitle: "Key moments",
+      swingMomentsTitle: "Where the game tipped",
+      playableAlternativesTitle: "Playable moves",
+      insightsMore: "More insights",
+      trainBlunderTitle: "Train this miss",
+      filterMyErrors: "My errors only",
+      filterMyErrorsHint: "Show inaccuracies+ for your side. [ / ] to jump.",
+      exportIncludeEval: "Include [%eval] (ChessBase)",
+      depthCompareTitle: "Compare depths",
+      depthCompareButton: "Compare with other cached depth",
+      depthCompareNeedCache: "Sign in with Premium to compare two caches.",
+      depthCompareMissing:
+        "No cached review at depth {depth} yet. Re-run analysis at that depth, then try again.",
+      depthCompareResult:
+        "Depth {depthA}→{depthB}: {changed} moves changed ({up} softer, {down} harsher).",
+      coachPlan: {
+        title: "Coach plan",
+        mainIdea: "Main idea",
+        mainIdeaBody:
+          "Accuracy {accuracy}% — {goodMoves} good moves, {errors} errors to fix.",
+        criticalFault: "Critical fault",
+        criticalFaultBody:
+          "On {move} ({classification}, Δ {swing}) — engine plays {best}.",
+        nextPlan: "Concrete plan",
+        nextPlanBody:
+          "Focus: {focus}. Replay {move} until you find the best move unaided.",
+      },
+      phases: {
+        title: "Accuracy by phase",
+        opening: "Opening",
+        middlegame: "Middlegame",
+        endgame: "Endgame",
+      },
+      themes: {
+        title: "Costly themes (this game)",
+        monthTitle: "Recurring themes this month",
+        monthEmpty: "Analyze a few games to build your monthly motif report.",
+        king_safety: "King safety",
+        tactics: "Tactics",
+        endgame: "Endgames",
+        hanging_piece: "Hanging pieces",
+        pawn_structure: "Pawn structure",
+        missed_mate: "Missed mates",
+      },
+      blunderPuzzle: {
+        title: "Find the best move",
+        played: "You played {san}",
+        correct: "Nice — it was {san}",
+        wrong: "Not that one. Hint: {san}",
+        close: "Close",
+      },
       evalGraph: "Evaluation",
       eval: "Eval",
       ply: "Move",
@@ -2033,10 +2104,15 @@ export const en = {
         strictnessHintStandard: "Balanced: close to common chess-site defaults.",
         strictnessHintStrict:
           "Tighter bands — closer to engine truth for strong players.",
+        engineLabel: "Stockfish engine",
+        engineSf19: "Stockfish 19",
+        engineLegacy: "Classic Stockfish",
+        engineHint:
+          "Stockfish 19 (lite WASM) is stronger. Classic is the site’s older multi-variant build.",
         depthLabel: "Engine depth",
         depthOption: "Depth {n}",
-        depthHintPremium: "Deeper is more accurate and slower.",
-        depthLocked: "Fixed depth {n} (Premium: choose 14–22).",
+        depthHintPremium: "Deeper is more accurate and slower (up to 30).",
+        depthLocked: "Fixed depth {n} (Premium: choose 14–30).",
         coachToneLabel: "AI coach tone",
         coachTonePedagogical: "Pedagogical",
         coachToneConcise: "Concise",

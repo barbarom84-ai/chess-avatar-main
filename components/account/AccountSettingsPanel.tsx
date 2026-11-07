@@ -20,6 +20,8 @@ import {
 } from "@/lib/board-scale";
 import { useBotEnginePreference } from "@/hooks/useBotEnginePreference";
 import type { BotEngineId } from "@/lib/bot-engine-preference";
+import { useStockfishEnginePreference } from "@/hooks/useStockfishEnginePreference";
+import type { StockfishEngineId } from "@/lib/stockfish-engine-preference";
 import { useLanguage } from "@/lib/language-context";
 import type { Language } from "@/lib/i18n";
 import type { AccountCopy } from "./types";
@@ -58,6 +60,7 @@ export function AccountSettingsPanel({ copy, isPremium, onUpgrade }: AccountSett
   const { t, lang, setLang } = useLanguage();
   const { settings, updateSettings } = useChessboardSettings();
   const [botEngine, setBotEngine] = useBotEnginePreference();
+  const [stockfishEngine, setStockfishEngine] = useStockfishEnginePreference();
   const [boardModalOpen, setBoardModalOpen] = useState(false);
   const cb = t.chessboardSettings;
   const engine = t.play.botEngine;
@@ -116,7 +119,25 @@ export function AccountSettingsPanel({ copy, isPremium, onUpgrade }: AccountSett
                 { value: "stockfish", label: engine.stockfish },
               ]}
             />
-            <p className="text-[11px] text-slate-400 leading-relaxed">{engine.auto}</p>
+            <p className="text-[11px] text-slate-400 leading-relaxed">{engine.hint}</p>
+          </div>
+          <div className="space-y-2">
+            <p className="flex items-center gap-1.5 text-sm text-slate-300">
+              <Cpu className="h-3.5 w-3.5 text-cyan-300" aria-hidden />
+              {engine.stockfishBuildLabel}
+            </p>
+            <Segmented<StockfishEngineId>
+              label={engine.stockfishBuildLabel}
+              value={stockfishEngine}
+              onChange={setStockfishEngine}
+              options={[
+                { value: "sf19", label: engine.stockfishBuildSf19 },
+                { value: "legacy", label: engine.stockfishBuildLegacy },
+              ]}
+            />
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              {engine.stockfishBuildHint}
+            </p>
           </div>
         </div>
       </section>

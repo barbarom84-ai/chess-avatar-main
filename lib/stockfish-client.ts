@@ -7,6 +7,12 @@
 
 import { Chess } from "chess.js";
 import { parseEngineScoreLine } from "@/lib/engine-eval";
+import {
+  getStockfishEnginePreference,
+  stockfishWorkerUrl,
+  subscribeStockfishEnginePreference,
+  type StockfishEngineId,
+} from "@/lib/stockfish-engine-preference";
 
 const DEBUG =
   typeof window !== "undefined" &&
@@ -18,6 +24,7 @@ export type StockfishPriority = "high" | "low";
 type QueuedItem = {
   task: QueueTask;
   priority: StockfishPriority;
+  cancel: (err: Error) => void;
 };
 
 export type StockfishSearchCtx<T> = {
@@ -103,15 +110,27 @@ class StockfishClient {
   private readyWaiters: Array<(ok: boolean) => void> = [];
   private idleEvalHandler: ((line: string) => void) | null = null;
   private continuousSessionId = 0;
+  private engineId: StockfishEngineId = getStockfishEnginePreference();
+  private engineDisplayName: string | null = null;
+  private engineListeners = new Set<() => void>();
+  private preferenceUnsub: (() => void) | null = null;
+  private activeFail: ((err: Error) => void) | null = null;
 
   acquire(): void {
     this.refCount += 1;
-    if (this.refCount === 1) this.initWorker();
+    if (this.refCount === 1) {
+      this.ensurePreferenceSubscription();
+      this.initWorker();
+    }
   }
 
   release(): void {
     this.refCount = Math.max(0, this.refCount - 1);
-    if (this.refCount === 0) this.destroyWorker();
+    if (this.refCount === 0) {
+      this.destroyWorker();
+      this.preferenceUnsub?.();
+      this.preferenceUnsub = null;
+    }
   }
 
   get isReady(): boolean {
@@ -122,10 +141,57 @@ class StockfishClient {
     return this.running;
   }
 
+  get activeEngineId(): StockfishEngineId {
+    return this.engineId;
+  }
+
+  get activeEngineName(): string | null {
+    return this.engineDisplayName;
+  }
+
+  /** Notify when the worker restarts (version change) or readiness flips. */
+  onEngineChange(listener: () => void): () => void {
+    this.engineListeners.add(listener);
+    return () => {
+      this.engineListeners.delete(listener);
+    };
+  }
+
+  private notifyEngineChange(): void {
+    for (const listener of this.engineListeners) {
+      try {
+        listener();
+      } catch {
+        // ignore listener errors
+      }
+    }
+  }
+
+  private ensurePreferenceSubscription(): void {
+    if (this.preferenceUnsub || typeof window === "undefined") return;
+    this.preferenceUnsub = subscribeStockfishEnginePreference((id) => {
+      if (id === this.engineId && this.worker) return;
+      this.restartWithEngine(id);
+    });
+  }
+
+  private restartWithEngine(id: StockfishEngineId): void {
+    this.engineId = id;
+    const waiters = this.readyWaiters.splice(0);
+    waiters.forEach((w) => w(false));
+    this.destroyWorker();
+    // Create the new worker before notifying listeners so waitUntilReady()
+    // can attach (it resolves false immediately when worker is null).
+    if (this.refCount > 0) this.initWorker();
+    this.notifyEngineChange();
+  }
+
   private initWorker(): void {
     if (this.worker) return;
+    this.engineId = getStockfishEnginePreference();
+    this.engineDisplayName = null;
     try {
-      const worker = new Worker("/stockfish.js");
+      const worker = new Worker(stockfishWorkerUrl(this.engineId));
       this.worker = worker;
 
       worker.onmessage = (e: MessageEvent) => {
@@ -133,6 +199,9 @@ class StockfishClient {
         if (typeof message !== "string") return;
         if (DEBUG) console.log("Stockfish:", message);
 
+        if (message.startsWith("id name ")) {
+          this.engineDisplayName = message.slice("id name ".length).trim();
+        }
         if (message.includes("uciok")) worker.postMessage("isready");
         if (message.includes("readyok")) {
           this.ready = true;
@@ -142,6 +211,7 @@ class StockfishClient {
           }
           const waiters = this.readyWaiters.splice(0);
           waiters.forEach((w) => w(true));
+          this.notifyEngineChange();
           this.drainQueue();
           return;
         }
@@ -157,16 +227,27 @@ class StockfishClient {
       this.ready = false;
       const waiters = this.readyWaiters.splice(0);
       waiters.forEach((w) => w(false));
+      this.notifyEngineChange();
     }
   }
 
   private destroyWorker(): void {
-    this.taskQueue = [];
+    const err = new Error("Stockfish engine restarted");
+    this.activeFail?.(err);
+    this.activeFail = null;
+    const queued = this.taskQueue.splice(0);
+    for (const item of queued) item.cancel(err);
     this.running = false;
     this.messageQueue = [];
     this.idleEvalHandler = null;
     this.ready = false;
+    this.engineDisplayName = null;
     if (this.worker) {
+      try {
+        this.worker.postMessage("stop");
+      } catch {
+        // terminating
+      }
       this.worker.terminate();
       this.worker = null;
     }
@@ -299,22 +380,30 @@ class StockfishClient {
     priority: StockfishPriority = "high"
   ): Promise<T> {
     return new Promise((resolve, reject) => {
+      let settled = false;
+      const cancel = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        reject(err);
+      };
+
       const task: QueueTask = async () => {
+        if (settled) return;
         if (!this.worker || !this.ready) {
-          reject(new Error("Stockfish not ready"));
+          cancel(new Error("Stockfish not ready"));
           return;
         }
 
         this.stopContinuousAnalysis();
         this.sendCommand("stop");
 
-        let settled = false;
         let goSent = false;
         let lineHandler: ((line: string) => T | undefined) | null = null;
 
         const finish = (result: T) => {
           if (settled) return;
           settled = true;
+          this.activeFail = null;
           this.worker?.removeEventListener("message", listener);
           resolve(result);
         };
@@ -322,9 +411,12 @@ class StockfishClient {
         const fail = (err: Error) => {
           if (settled) return;
           settled = true;
+          this.activeFail = null;
           this.worker?.removeEventListener("message", listener);
           reject(err);
         };
+
+        this.activeFail = fail;
 
         const listener = (e: MessageEvent) => {
           const message = e.data;
@@ -363,7 +455,7 @@ class StockfishClient {
         }
       };
 
-      this.taskQueue.push({ task, priority });
+      this.taskQueue.push({ task, priority, cancel });
       this.drainQueue();
     });
   }
@@ -473,7 +565,7 @@ export async function stockfishGetBestMoveForFen(
     });
     ctx.send(`position fen ${fen}`);
     ctx.send(`go depth ${depth}`);
-    setTimeout(() => ctx.stop(), 30_000);
+    setTimeout(() => ctx.stop(), stockfishSearchBudgetMs(depth));
   }, priority);
 }
 
@@ -490,7 +582,7 @@ export async function stockfishGetBestMoveAndEval(
     ctx.send(`setoption name MultiPV value ${multipv}`);
     ctx.send(`position fen ${fen}`);
     ctx.send(`go depth ${depth}`);
-    setTimeout(() => ctx.stop(), 30_000);
+    setTimeout(() => ctx.stop(), stockfishSearchBudgetMs(depth, multipv));
   }, priority);
 }
 
@@ -522,12 +614,19 @@ export async function stockfishGetPositionEvaluationDetails(
     });
     ctx.send(`position fen ${fen}`);
     ctx.send(`go depth ${depth}`);
-    setTimeout(() => ctx.stop(), 30_000);
+    setTimeout(() => ctx.stop(), stockfishSearchBudgetMs(depth));
   }, "low");
 }
 
 export const DEFAULT_REVIEW_TOP_LINES_DEPTH = 10;
 export const DEFAULT_REVIEW_TOP_LINES_MULTIPV = 3;
+
+/** Soft deadline before sending UCI `stop` (deep MultiPV searches need more time). */
+export function stockfishSearchBudgetMs(depth: number, multipv = 1): number {
+  const d = Math.max(1, depth);
+  const m = Math.max(1, multipv);
+  return Math.min(180_000, Math.max(30_000, d * m * 3_500));
+}
 
 function legalUcisFromFen(fen: string): string[] {
   try {
@@ -583,7 +682,10 @@ export async function stockfishGetTopLines(
       return true;
     };
 
-    const timer = setTimeout(() => ctx.stop(), 30_000);
+    const timer = setTimeout(
+      () => ctx.stop(),
+      stockfishSearchBudgetMs(depth, wanted)
+    );
     const finish = (snapshot: ContinuousAnalysisSnapshot) => {
       clearTimeout(timer);
       return snapshot;

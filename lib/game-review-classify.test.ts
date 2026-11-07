@@ -309,4 +309,22 @@ describe("hashReviewCacheKey", () => {
       hashPgn(`${pgn}\nstrict=standard\ndepth=14`)
     );
   });
+
+  it("changes when engine or depth changes", () => {
+    const pgn = "1. e4 e5";
+    expect(hashReviewCacheKey(pgn, "standard", 14, "sf19")).not.toBe(
+      hashReviewCacheKey(pgn, "standard", 18, "sf19")
+    );
+    expect(hashReviewCacheKey(pgn, "standard", 18, "sf19")).not.toBe(
+      hashReviewCacheKey(pgn, "standard", 18, "legacy")
+    );
+  });
+
+  it("stays stable when the same game is saved with analysis comments", () => {
+    const raw = `[White "A"]\n[Black "B"]\n[Result "*"]\n\n1. e4 e5 *\n`;
+    const annotated = `[White "A"]\n[Black "B"]\n[Result "*"]\n\n1. e4 {Best +0.20} e5 {Good +0.10} *\n`;
+    expect(hashReviewCacheKey(raw, "standard", 14, "sf19")).toBe(
+      hashReviewCacheKey(annotated, "standard", 14, "sf19")
+    );
+  });
 });

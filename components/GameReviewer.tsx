@@ -85,6 +85,7 @@ import {
 } from "@/lib/analysis-profiles";
 import { type CoachToneId } from "@/lib/coach-tone";
 import { loadCachedReview, saveReview } from "@/lib/game-review-storage";
+import { hydrateReviewFromAnnotatedPgn } from "@/lib/pgn-review-hydrate";
 import { useLanguage } from "@/lib/language-context";
 import { getOpeningName, type Opening } from "@/lib/openings-library";
 import {
@@ -98,9 +99,14 @@ import SanNotation from "@/components/SanNotation";
 import { useChessboardSettings } from "@/contexts/ChessboardSettingsContext";
 import type { EngineConfig } from "@/lib/analysis";
 import { toast } from "sonner";
-import { saveGameToCloud } from "@/lib/supabase-storage";
+import {
+  saveGameToCloud,
+  updateGamePgnInCloud,
+  type DbGame,
+} from "@/lib/supabase-storage";
 import {
   tryBuildCloudSavePayloadFromPgn,
+  tryBuildCloudSavePayloadFromSide,
   inferSavePlayerNameFromContext,
   parsePgnFileForGames,
   playerNamesFromPgnHeaders,
@@ -117,6 +123,9 @@ import {
 } from "@/components/ReviewCoachPanel";
 import ReviewDisplayToggles from "@/components/ReviewDisplayToggles";
 import ReviewAnalysisControls from "@/components/ReviewAnalysisControls";
+import ReviewInsightsPanel from "@/components/ReviewInsightsPanel";
+import BlunderPuzzleOverlay from "@/components/BlunderPuzzleOverlay";
+import { useStockfishEnginePreference } from "@/hooks/useStockfishEnginePreference";
 import { inferReviewPlayerColor, type ReviewPlayerColor } from "@/lib/review-coach-context";
 import {
   DEFAULT_REVIEW_UI_PREFS,
@@ -125,9 +134,11 @@ import {
   type ReviewUiPrefKey,
   type ReviewUiPrefs,
 } from "@/lib/review-ui-prefs";
+import type { BlunderPuzzleChallenge } from "@/lib/review-blunder-puzzle";
 
 const FREE_ENGINE_DEPTH = 12;
-const PREMIUM_DEPTH_OPTIONS = [14, 18, 22] as const;
+/** Full-game classification + live MultiPV depth choices (Premium). */
+const PREMIUM_DEPTH_OPTIONS = [14, 18, 22, 26, 30] as const;
 
 const STORAGE_STRICTNESS = "chess-avatar.review.strictness";
 const STORAGE_PREMIUM_DEPTH = "chess-avatar.review.premiumDepth";
@@ -226,8 +237,13 @@ interface GameReviewerProps {
     playerColor?: "white" | "black";
     emailLocalPart?: string | null;
   } | null;
-  /** Après enregistrement réussi dans `games`. */
-  onSavedToGamesCloud?: () => void;
+  /**
+   * Si la revue part d’une ligne déjà en base (`games.id`), on met à jour ce
+   * PGN avec les annotations au lieu d’insérer un doublon non annoté.
+   */
+  existingCloudGameId?: string | null;
+  /** Après enregistrement / mise à jour réussie dans `games`. */
+  onSavedToGamesCloud?: (game?: DbGame) => void;
 }
 
 export default function GameReviewer({
@@ -243,6 +259,7 @@ export default function GameReviewer({
   authUserId = null,
   reviewCloudSavePlayerHint = null,
   cloudSaveContext = null,
+  existingCloudGameId = null,
   onSavedToGamesCloud,
 }: GameReviewerProps) {
   const { t, lang } = useLanguage();
@@ -251,9 +268,14 @@ export default function GameReviewer({
     useState<AnalysisStrictnessId>(readStoredStrictness);
   const [premiumDepth, setPremiumDepth] = useState(readStoredPremiumDepth);
   const [coachTone, setCoachTone] = useState<CoachToneId>(readStoredCoachTone);
+  const [stockfishEngine, setStockfishEngine] = useStockfishEnginePreference();
   const [uiPrefs, setUiPrefs] = useState<ReviewUiPrefs>(DEFAULT_REVIEW_UI_PREFS);
   const [savePlayerName, setSavePlayerName] = useState("");
   const [saveBusy, setSaveBusy] = useState(false);
+  const [filterMyErrors, setFilterMyErrors] = useState(false);
+  const [includeEvalTag, setIncludeEvalTag] = useState(false);
+  const [puzzleChallenge, setPuzzleChallenge] =
+    useState<BlunderPuzzleChallenge | null>(null);
 
   const toggleUiPref = useCallback((key: ReviewUiPrefKey) => {
     setUiPrefs((prev) => {
@@ -349,14 +371,15 @@ export default function GameReviewer({
   const [pendingRestart, setPendingRestart] = useState(false);
 
   const pgnHash = useMemo(
-    () => hashReviewCacheKey(pgn, analysisStrictness, engineDepth),
-    [pgn, analysisStrictness, engineDepth]
+    () =>
+      hashReviewCacheKey(pgn, analysisStrictness, engineDepth, stockfishEngine),
+    [pgn, analysisStrictness, engineDepth, stockfishEngine]
   );
 
-  // Try to load a cached review for premium logged-in users.
+  // Load review: cloud cache (premium) → else hydrate from annotated PGN comments.
   useEffect(() => {
     let cancelled = false;
-    if (sandbox || !cacheUserId) {
+    if (sandbox) {
       setCachedResult(null);
       setCacheChecked(true);
       return;
@@ -364,11 +387,14 @@ export default function GameReviewer({
     setCachedResult(null);
     setCacheChecked(false);
     void (async () => {
-      const cached = await loadCachedReview({
-        userId: cacheUserId,
-        pgnHash,
-        depth: engineDepth,
-      });
+      let cached: GameReviewResult | null = null;
+      if (cacheUserId) {
+        cached = await loadCachedReview({
+          userId: cacheUserId,
+          pgnHash,
+          depth: engineDepth,
+        });
+      }
       if (cancelled) return;
       // Older cache entries may contain a `bestMove` (UCI) that is illegal in
       // the position it claims to apply to (a stale-search bug fixed in
@@ -385,13 +411,17 @@ export default function GameReviewer({
           return m.bestSan ? m : { ...m, bestSan: validatedSan };
         });
       }
+      if (!cached) {
+        cached = hydrateReviewFromAnnotatedPgn(pgn);
+      }
+      if (cancelled) return;
       if (cached) setCachedResult(cached);
       setCacheChecked(true);
     })();
     return () => {
       cancelled = true;
     };
-  }, [cacheUserId, pgnHash, engineDepth, parsed, sandbox]);
+  }, [cacheUserId, pgnHash, engineDepth, parsed, sandbox, pgn]);
 
   // Skip live analysis if we already have a cached result.
   // Sandbox has no game to classify.
@@ -424,6 +454,7 @@ export default function GameReviewer({
     }
     setCachedResult(null);
     resetReview();
+    setPendingRestart(true);
   }, [cancelReview, resetReview]);
 
   const handleRelaunchAnalysis = useCallback(() => {
@@ -452,28 +483,6 @@ export default function GameReviewer({
     review.start,
   ]);
 
-  const handleStrictnessChange = useCallback(
-    (next: AnalysisStrictnessId) => {
-      setAnalysisStrictness(next);
-      if (typeof window !== "undefined") {
-        localStorage.setItem(STORAGE_STRICTNESS, next);
-      }
-      invalidateCacheAndReanalyze();
-    },
-    [invalidateCacheAndReanalyze]
-  );
-
-  const handlePremiumDepthChange = useCallback(
-    (next: number) => {
-      setPremiumDepth(next);
-      if (typeof window !== "undefined") {
-        localStorage.setItem(STORAGE_PREMIUM_DEPTH, String(next));
-      }
-      invalidateCacheAndReanalyze();
-    },
-    [invalidateCacheAndReanalyze]
-  );
-
   const handleCoachToneChange = useCallback((next: CoachToneId) => {
     setCoachTone(next);
     if (typeof window !== "undefined") {
@@ -494,73 +503,6 @@ export default function GameReviewer({
     : review.progress;
   const effectiveTotal = cachedResult ? cachedResult.moves.length : review.total;
 
-  const handleSaveGameToCloud = useCallback(async () => {
-    if (!authUserId) {
-      toast.error(t.review.saveToCloudNeedLogin);
-      return;
-    }
-    if (!isSupabaseConfigured) {
-      toast.error(t.review.saveToCloudSupabase);
-      return;
-    }
-    const name =
-      savePlayerName.trim() ||
-      inferSavePlayerNameFromContext({
-        pgn,
-        hint: reviewCloudSavePlayerHint,
-        playerColor: cloudSaveContext?.playerColor ?? null,
-        emailLocalPart: cloudSaveContext?.emailLocalPart ?? null,
-      })?.trim() ||
-      "";
-    if (!name) {
-      toast.error(t.review.saveToCloudNeedName);
-      return;
-    }
-    const payload = tryBuildCloudSavePayloadFromPgn(pgn, name);
-    if (!payload) {
-      toast.error(t.review.saveToCloudNoMatch);
-      return;
-    }
-    setSaveBusy(true);
-    try {
-      const row = await saveGameToCloud(payload);
-      if (!row) {
-        toast.error(t.review.saveToCloudNeedLogin);
-        return;
-      }
-      toast.success(t.review.saveToCloudSuccess);
-      try {
-        if (authUserId) {
-          localStorage.setItem(
-            `chess-avatar.games.savePlayerName.${authUserId}`,
-            name
-          );
-        }
-      } catch {
-        // ignore
-      }
-      onSavedToGamesCloud?.();
-    } catch {
-      toast.error(t.review.saveToCloudFailed);
-    } finally {
-      setSaveBusy(false);
-    }
-  }, [
-    authUserId,
-    onSavedToGamesCloud,
-    pgn,
-    savePlayerName,
-    cloudSaveContext?.playerColor,
-    cloudSaveContext?.emailLocalPart,
-    reviewCloudSavePlayerHint,
-    t.review.saveToCloudFailed,
-    t.review.saveToCloudNeedLogin,
-    t.review.saveToCloudNeedName,
-    t.review.saveToCloudNoMatch,
-    t.review.saveToCloudSuccess,
-    t.review.saveToCloudSupabase,
-  ]);
-
   const totalPlies = parsed?.san.length ?? 0;
   const [orientation, setOrientation] = useState<"white" | "black">(
     inferredPlayerColor ?? "white"
@@ -574,8 +516,269 @@ export default function GameReviewer({
   const inVariation = cursor.steps.length > 0;
   const variationTreeRef = useRef(variationTree);
   const cursorRef = useRef(cursor);
+  const autoSavedHashRef = useRef<string | null>(null);
+  const cloudGameIdRef = useRef<string | null>(existingCloudGameId ?? null);
+  const effectiveMovesRef = useRef(effectiveMoves);
+  const effectiveResultRef = useRef(effectiveResult);
+  const effectiveStatusRef = useRef(effectiveStatus);
+  const parsedRef = useRef(parsed);
   variationTreeRef.current = variationTree;
   cursorRef.current = cursor;
+  effectiveMovesRef.current = effectiveMoves;
+  effectiveResultRef.current = effectiveResult;
+  effectiveStatusRef.current = effectiveStatus;
+  parsedRef.current = parsed;
+
+  useEffect(() => {
+    cloudGameIdRef.current = existingCloudGameId ?? cloudGameIdRef.current;
+  }, [existingCloudGameId]);
+
+  const resolveSavePlayerName = useCallback(() => {
+    return (
+      savePlayerName.trim() ||
+      inferSavePlayerNameFromContext({
+        pgn,
+        hint: reviewCloudSavePlayerHint,
+        playerColor: cloudSaveContext?.playerColor ?? null,
+        emailLocalPart: cloudSaveContext?.emailLocalPart ?? null,
+      })?.trim() ||
+      ""
+    );
+  }, [
+    savePlayerName,
+    pgn,
+    reviewCloudSavePlayerHint,
+    cloudSaveContext?.playerColor,
+    cloudSaveContext?.emailLocalPart,
+  ]);
+
+  const persistAnalyzedGameToCloud = useCallback(
+    async (opts?: {
+      quiet?: boolean;
+      force?: boolean;
+      toastKey?: "manual" | "auto" | "reanalyze";
+    }): Promise<"saved" | "skipped" | "failed"> => {
+      if (sandbox) return "skipped";
+      if (!authUserId) {
+        if (!opts?.quiet) toast.error(t.review.saveToCloudNeedLogin);
+        return "failed";
+      }
+      if (!isSupabaseConfigured) {
+        if (!opts?.quiet) toast.error(t.review.saveToCloudSupabase);
+        return "failed";
+      }
+      if (!opts?.force && autoSavedHashRef.current === pgnHash) {
+        return "skipped";
+      }
+
+      const gameParsed = parsedRef.current;
+      // Prefer aggregated result.moves (authoritative) over the streamed array.
+      const resultMoves = effectiveResultRef.current?.moves;
+      const moves =
+        resultMoves && resultMoves.length > 0
+          ? resultMoves
+          : effectiveMovesRef.current;
+      if (!gameParsed || !moves || moves.length === 0) {
+        toast.error(t.review.saveToCloudFailed);
+        return "failed";
+      }
+
+      const annotatedPgn = buildAnnotatedPgn(
+        gameParsed,
+        moves,
+        variationTreeRef.current,
+        { includeNags: true, includeClassComments: true }
+      );
+      if (!annotatedPgn.includes("{")) {
+        toast.error(t.review.saveToCloudFailed);
+        return "failed";
+      }
+
+      let finalFen = "";
+      let movesCount = 0;
+      try {
+        const board = new Chess();
+        board.loadPgn(annotatedPgn);
+        finalFen = board.fen();
+        movesCount = board.history().length;
+      } catch (err) {
+        console.error("Annotated PGN failed to parse before cloud save", err);
+        toast.error(t.review.saveToCloudFailed);
+        return "failed";
+      }
+
+      const name = resolveSavePlayerName();
+      const sideHint =
+        cloudSaveContext?.playerColor === "white" ||
+        cloudSaveContext?.playerColor === "black"
+          ? cloudSaveContext.playerColor
+          : null;
+
+      if (!opts?.quiet) setSaveBusy(true);
+      try {
+        let row: DbGame | null = null;
+        const existingId = cloudGameIdRef.current;
+
+        if (existingId) {
+          try {
+            row = await updateGamePgnInCloud(existingId, {
+              pgn: annotatedPgn,
+              finalFen,
+              movesCount,
+            });
+          } catch (err) {
+            console.error("updateGamePgnInCloud failed, will try insert", err);
+            row = null;
+          }
+        }
+
+        if (!row) {
+          let payload =
+            (name ? tryBuildCloudSavePayloadFromPgn(annotatedPgn, name) : null) ??
+            (sideHint
+              ? tryBuildCloudSavePayloadFromSide(annotatedPgn, sideHint)
+              : null);
+          if (!payload) {
+            if (!name) {
+              if (opts?.toastKey === "auto") {
+                toast.message(t.review.autoSaveAnalysisSkippedName);
+              } else {
+                toast.error(t.review.saveToCloudNeedName);
+              }
+              return "skipped";
+            }
+            toast.error(t.review.saveToCloudNoMatch);
+            return "failed";
+          }
+          // Always persist the annotated text we built (payload keeps original block,
+          // but be explicit in case split/normalize diverged).
+          payload = { ...payload, pgn: annotatedPgn, finalFen, movesCount };
+          row = await saveGameToCloud(payload);
+        }
+
+        if (!row) {
+          toast.error(t.review.saveToCloudNeedLogin);
+          return "failed";
+        }
+        if (!row.pgn?.includes("{")) {
+          console.error("Cloud row saved without analysis comments", row.id);
+          toast.error(t.review.saveToCloudFailed);
+          return "failed";
+        }
+
+        cloudGameIdRef.current = row.id;
+        autoSavedHashRef.current = pgnHash;
+        if (name) {
+          try {
+            localStorage.setItem(
+              `chess-avatar.game.savePlayerName.${authUserId}`,
+              name
+            );
+          } catch {
+            // ignore
+          }
+        }
+        onSavedToGamesCloud?.(row);
+        if (opts?.toastKey === "auto") {
+          toast.success(t.review.autoSaveAnalysisSuccess);
+        } else if (opts?.toastKey === "reanalyze") {
+          toast.success(t.review.reanalyzeAfterSettings);
+        } else {
+          toast.success(t.review.saveToCloudSuccess);
+        }
+        return "saved";
+      } catch (err) {
+        console.error("persistAnalyzedGameToCloud failed", err);
+        toast.error(t.review.saveToCloudFailed);
+        return "failed";
+      } finally {
+        if (!opts?.quiet) setSaveBusy(false);
+      }
+    },
+    [
+      sandbox,
+      authUserId,
+      pgnHash,
+      resolveSavePlayerName,
+      cloudSaveContext?.playerColor,
+      onSavedToGamesCloud,
+      t.review.saveToCloudNeedLogin,
+      t.review.saveToCloudSupabase,
+      t.review.saveToCloudNeedName,
+      t.review.saveToCloudNoMatch,
+      t.review.saveToCloudSuccess,
+      t.review.saveToCloudFailed,
+      t.review.autoSaveAnalysisSuccess,
+      t.review.autoSaveAnalysisSkippedName,
+      t.review.reanalyzeAfterSettings,
+    ]
+  );
+
+  const handleSaveGameToCloud = useCallback(async () => {
+    await persistAnalyzedGameToCloud({ force: true, toastKey: "manual" });
+  }, [persistAnalyzedGameToCloud]);
+
+  useEffect(() => {
+    if (sandbox) return;
+    if (effectiveStatus !== "done" || !effectiveResult) return;
+    if (autoSavedHashRef.current === pgnHash) return;
+    // quiet: skip busy spinner only — errors/success still toast.
+    void persistAnalyzedGameToCloud({ quiet: true, toastKey: "auto" });
+  }, [
+    sandbox,
+    effectiveStatus,
+    effectiveResult,
+    pgnHash,
+    persistAnalyzedGameToCloud,
+  ]);
+
+  const changeAnalysisSettings = useCallback(
+    async (apply: () => void) => {
+      const hadDone = effectiveStatusRef.current === "done";
+      if (hadDone) {
+        await persistAnalyzedGameToCloud({
+          quiet: true,
+          toastKey: "reanalyze",
+        });
+      }
+      apply();
+      invalidateCacheAndReanalyze();
+    },
+    [persistAnalyzedGameToCloud, invalidateCacheAndReanalyze]
+  );
+
+  const handleStrictnessChange = useCallback(
+    (next: AnalysisStrictnessId) => {
+      void changeAnalysisSettings(() => {
+        setAnalysisStrictness(next);
+        if (typeof window !== "undefined") {
+          localStorage.setItem(STORAGE_STRICTNESS, next);
+        }
+      });
+    },
+    [changeAnalysisSettings]
+  );
+
+  const handlePremiumDepthChange = useCallback(
+    (next: number) => {
+      void changeAnalysisSettings(() => {
+        setPremiumDepth(next);
+        if (typeof window !== "undefined") {
+          localStorage.setItem(STORAGE_PREMIUM_DEPTH, String(next));
+        }
+      });
+    },
+    [changeAnalysisSettings]
+  );
+
+  const handleStockfishEngineChange = useCallback(
+    (next: typeof stockfishEngine) => {
+      void changeAnalysisSettings(() => {
+        setStockfishEngine(next);
+      });
+    },
+    [changeAnalysisSettings, setStockfishEngine]
+  );
 
   // Reset board when the game changes.
   useEffect(() => {
@@ -584,6 +787,10 @@ export default function GameReviewer({
     setAutoPlay(false);
     setPlayerColorOverride(null);
     setSandboxMoves([]);
+    autoSavedHashRef.current = null;
+    cloudGameIdRef.current = existingCloudGameId ?? null;
+    // existingCloudGameId is synced separately below — keep this deps size stable.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only on pgn/sandbox change
   }, [pgn, sandbox]);
 
   useEffect(() => {
@@ -697,6 +904,7 @@ export default function GameReviewer({
   const topLines = usePositionTopLines({
     fen: displayedFen,
     blocked: effectiveStatus === "running" || effectiveStatus === "engine-loading",
+    depth: engineDepth,
   });
 
   // Per-ply tactical flags computed entirely from the FEN snapshots that
@@ -856,6 +1064,43 @@ export default function GameReviewer({
     []
   );
 
+  const errorPlies = useMemo(() => {
+    const side = reviewPlayerColor;
+    const bad = new Set(["inaccuracy", "mistake", "blunder", "miss"]);
+    return (effectiveMoves ?? [])
+      .filter(
+        (m) =>
+          bad.has(m.classification) &&
+          !m.isBook &&
+          (!filterMyErrors || !side || m.sideToMove === side)
+      )
+      .map((m) => m.ply);
+  }, [effectiveMoves, filterMyErrors, reviewPlayerColor]);
+
+  const jumpError = useCallback(
+    (dir: 1 | -1) => {
+      if (errorPlies.length === 0) return;
+      const cur = currentIndex > 0 ? currentIndex - 1 : -1;
+      let next: number | undefined;
+      if (dir === 1) {
+        next = errorPlies.find((p) => p > cur);
+        if (next === undefined) next = errorPlies[0];
+      } else {
+        for (let i = errorPlies.length - 1; i >= 0; i--) {
+          if (errorPlies[i] < cur) {
+            next = errorPlies[i];
+            break;
+          }
+        }
+        if (next === undefined) next = errorPlies[errorPlies.length - 1];
+      }
+      if (next === undefined) return;
+      setAutoPlay(false);
+      setCursor(jumpMainline(next + 1));
+    },
+    [errorPlies, currentIndex]
+  );
+
   // Keyboard navigation: ArrowLeft/ArrowRight to step, Home/End to jump.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -870,10 +1115,18 @@ export default function GameReviewer({
       if (e.key === "Home") { e.preventDefault(); goStart(); }
       if (e.key === "End") { e.preventDefault(); goEnd(); }
       if (e.key === "Escape") { e.preventDefault(); goBranch(); }
+      if (e.key === "]" || e.key === "}") {
+        e.preventDefault();
+        jumpError(1);
+      }
+      if (e.key === "[" || e.key === "{") {
+        e.preventDefault();
+        jumpError(-1);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [goPrev, goNext, goStart, goEnd, goBranch]);
+  }, [goPrev, goNext, goStart, goEnd, goBranch, jumpError]);
 
   const handleDownloadAnnotated = useCallback(() => {
     if (!parsed) {
@@ -881,7 +1134,16 @@ export default function GameReviewer({
       return;
     }
     try {
-      const annotated = buildAnnotatedPgn(parsed, effectiveMoves ?? [], variationTree);
+      const annotated = buildAnnotatedPgn(
+        parsed,
+        effectiveMoves ?? [],
+        variationTree,
+        {
+          includeNags: true,
+          includeEvalTag,
+          includeClassComments: true,
+        }
+      );
       const white = sanitizeForPgnFilenameSegment(parsed.headers.White ?? "White");
       const black = sanitizeForPgnFilenameSegment(parsed.headers.Black ?? "Black");
       const date = sanitizeForPgnFilenameSegment(
@@ -901,7 +1163,13 @@ export default function GameReviewer({
     } catch {
       toast.error(t.review.downloadAnnotatedFailed);
     }
-  }, [parsed, effectiveMoves, variationTree, t.review.downloadAnnotatedFailed]);
+  }, [
+    parsed,
+    effectiveMoves,
+    variationTree,
+    includeEvalTag,
+    t.review.downloadAnnotatedFailed,
+  ]);
 
   if (!parsed) {
     return (
@@ -1076,8 +1344,21 @@ export default function GameReviewer({
               ) : null}
             </div>
           </CardHeader>
-          <CardContent className="p-2 pt-0 flex-1 min-h-0 overflow-hidden">
-            <ScrollArea className="h-48 pr-2 lg:h-full">
+          <CardContent className="p-2 pt-0 flex-1 min-h-0 overflow-hidden flex flex-col gap-1">
+            {!sandbox && effectiveStatus === "done" ? (
+              <label className="flex items-center gap-1.5 text-[10px] text-slate-400 shrink-0 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={filterMyErrors}
+                  onChange={(e) => setFilterMyErrors(e.target.checked)}
+                  className="rounded border-slate-600"
+                />
+                <span title={t.review.filterMyErrorsHint}>
+                  {t.review.filterMyErrors}
+                </span>
+              </label>
+            ) : null}
+            <ScrollArea className="h-48 pr-2 lg:h-full flex-1 min-h-0">
               <MovesList
                 parsed={parsed}
                 moves={effectiveMoves}
@@ -1086,6 +1367,7 @@ export default function GameReviewer({
                 openingByPly={openingByPly}
                 moveFlagsByPly={moveFlagsByPly}
                 exitTheoryPly={exitTheoryPly}
+                highlightPlies={filterMyErrors ? errorPlies : null}
                 onSelect={(idx) => {
                   setAutoPlay(false);
                   setCursor(jumpMainline(idx));
@@ -1306,10 +1588,14 @@ export default function GameReviewer({
         </div>
       </div>
 
-      {/* RIGHT — compact digest + chat as the main panel */}
+      {/* RIGHT — scrollable digest (capped) + reserved coach/chat pane */}
       <div className="order-3 flex min-w-0 flex-col gap-1.5 lg:order-3 lg:min-h-0 lg:h-full lg:overflow-hidden">
-        {!sandbox && (effectiveStatus === "done" || uiPrefs.summary || uiPrefs.keyMoments) ? (
-        <div className="shrink-0 space-y-1">
+        {!sandbox &&
+        (effectiveStatus === "done" ||
+          uiPrefs.summary ||
+          uiPrefs.keyMoments ||
+          (uiPrefs.evalGraph && evalSeries.length > 1)) ? (
+        <div className="min-h-0 space-y-1.5 overflow-y-auto overscroll-contain lg:max-h-[38%] lg:shrink">
           {effectiveStatus === "done" && (
             <Card className="bg-slate-950/70 border-slate-700/80">
               <CardContent className="py-1.5 px-2">
@@ -1386,88 +1672,129 @@ export default function GameReviewer({
             compact
           />
           ) : null}
+          {effectiveStatus === "done" && effectiveResult && parsed ? (
+            <ReviewInsightsPanel
+              result={effectiveResult}
+              parsed={parsed}
+              playerColor={reviewPlayerColor}
+              currentMove={
+                currentIndex > 0
+                  ? effectiveMoves[currentIndex - 1] ?? null
+                  : null
+              }
+              analysisStrictness={analysisStrictness}
+              pgn={pgn}
+              engineDepth={engineDepth}
+              stockfishEngine={stockfishEngine}
+              cacheUserId={cacheUserId}
+              onGoToPly={(ply) => {
+                setAutoPlay(false);
+                setCursor(jumpMainline(ply));
+              }}
+              onStartPuzzle={setPuzzleChallenge}
+            />
+          ) : null}
+          {effectiveStatus === "done" ? (
+            <label className="flex items-center gap-1.5 text-[10px] text-slate-400 cursor-pointer px-1">
+              <input
+                type="checkbox"
+                checked={includeEvalTag}
+                onChange={(e) => setIncludeEvalTag(e.target.checked)}
+                className="rounded border-slate-600"
+              />
+              {t.review.exportIncludeEval}
+            </label>
+          ) : null}
+          {!sandbox && uiPrefs.evalGraph && evalSeries.length > 1 ? (
+            <Card className="bg-slate-900/60 border-cyan-500/20">
+              <CardHeader className="py-1 pb-0">
+                <CardTitle className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
+                  {t.review.evalGraph}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="h-14 pb-1.5 pt-0">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={evalSeries}>
+                    <XAxis dataKey="ply" hide />
+                    <YAxis domain={[-10, 10]} hide />
+                    <ReferenceLine y={0} stroke="#475569" strokeDasharray="3 3" />
+                    <ReTooltip
+                      contentStyle={{
+                        background: "#0f172a",
+                        border: "1px solid #334155",
+                        fontSize: 12,
+                      }}
+                      formatter={(value: number) => [value.toFixed(2), t.review.eval]}
+                      labelFormatter={(label: number) => `${t.review.ply} ${label}`}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="eval"
+                      stroke="#22d3ee"
+                      strokeWidth={2}
+                      dot={false}
+                      isAnimationActive={false}
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              </CardContent>
+            </Card>
+          ) : null}
         </div>
         ) : null}
-        <div className="shrink-0">
-          <ReviewCoachSidebar showAnalysis={uiPrefs.coachAnalysis} />
-        </div>
-        <div className="flex-1 min-h-[16rem] lg:min-h-0 flex flex-col">
-          <ReviewCoachChat
-            toolbar={
-              <div className="flex flex-wrap items-center justify-end gap-1">
-                {!sandbox ? (
-                <ReviewAnalysisControls
-                  analysisStrictness={analysisStrictness}
-                  onStrictnessChange={handleStrictnessChange}
-                  isPremium={isPremium}
-                  premiumDepth={premiumDepth}
-                  onPremiumDepthChange={handlePremiumDepthChange}
-                  freeDepth={FREE_ENGINE_DEPTH}
-                  premiumDepthOptions={PREMIUM_DEPTH_OPTIONS}
-                  coachTone={coachTone}
-                  onCoachToneChange={handleCoachToneChange}
-                />
-                ) : null}
-                <ReviewDisplayToggles prefs={uiPrefs} onToggle={toggleUiPref} />
-                {!sandbox ? (
-                <ProgressHeader
-                  compact
-                  effectiveStatus={effectiveStatus}
-                  reviewStatus={review.status}
-                  cacheChecked={cacheChecked}
-                  hasCachedResult={!!cachedResult}
-                  engineReady={review.engineReady}
-                  progress={effectiveProgress}
-                  total={effectiveTotal}
-                  onCancel={review.cancel}
-                  onStartAnalysis={() => review.start()}
-                  onRelaunch={handleRelaunchAnalysis}
-                  onDownloadAnnotated={handleDownloadAnnotated}
-                  showSavedInGamesList={showSavedInGamesList}
-                />
-                ) : null}
-              </div>
-            }
-          />
-        </div>
-        {!sandbox && uiPrefs.evalGraph && evalSeries.length > 1 && (
-          <Card className="bg-slate-900/60 border-cyan-500/20 shrink-0">
-            <CardHeader className="py-1 pb-0">
-              <CardTitle className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
-                {t.review.evalGraph}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="h-14 pb-1.5 pt-0">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={evalSeries}>
-                  <XAxis dataKey="ply" hide />
-                  <YAxis domain={[-10, 10]} hide />
-                  <ReferenceLine y={0} stroke="#475569" strokeDasharray="3 3" />
-                  <ReTooltip
-                    contentStyle={{
-                      background: "#0f172a",
-                      border: "1px solid #334155",
-                      fontSize: 12,
-                    }}
-                    formatter={(value: number) => [value.toFixed(2), t.review.eval]}
-                    labelFormatter={(label: number) => `${t.review.ply} ${label}`}
+        <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-hidden">
+          <div className="shrink-0">
+            <ReviewCoachSidebar showAnalysis={uiPrefs.coachAnalysis} />
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <ReviewCoachChat
+              toolbar={
+                <div className="flex flex-wrap items-center justify-end gap-1">
+                  <ReviewAnalysisControls
+                    analysisStrictness={analysisStrictness}
+                    onStrictnessChange={handleStrictnessChange}
+                    isPremium={isPremium}
+                    premiumDepth={premiumDepth}
+                    onPremiumDepthChange={handlePremiumDepthChange}
+                    freeDepth={FREE_ENGINE_DEPTH}
+                    premiumDepthOptions={PREMIUM_DEPTH_OPTIONS}
+                    stockfishEngine={stockfishEngine}
+                    onStockfishEngineChange={handleStockfishEngineChange}
+                    coachTone={coachTone}
+                    onCoachToneChange={handleCoachToneChange}
                   />
-                  <Line
-                    type="monotone"
-                    dataKey="eval"
-                    stroke="#22d3ee"
-                    strokeWidth={2}
-                    dot={false}
-                    isAnimationActive={false}
+                  <ReviewDisplayToggles prefs={uiPrefs} onToggle={toggleUiPref} />
+                  {!sandbox ? (
+                  <ProgressHeader
+                    compact
+                    effectiveStatus={effectiveStatus}
+                    reviewStatus={review.status}
+                    cacheChecked={cacheChecked}
+                    hasCachedResult={!!cachedResult}
+                    engineReady={review.engineReady}
+                    progress={effectiveProgress}
+                    total={effectiveTotal}
+                    onCancel={review.cancel}
+                    onStartAnalysis={() => review.start()}
+                    onRelaunch={handleRelaunchAnalysis}
+                    onDownloadAnnotated={handleDownloadAnnotated}
+                    showSavedInGamesList={showSavedInGamesList}
                   />
-                </LineChart>
-              </ResponsiveContainer>
-            </CardContent>
-          </Card>
-        )}
+                  ) : null}
+                </div>
+              }
+            />
+          </div>
+        </div>
       </div>
       </div>
     </div>
+    {puzzleChallenge ? (
+      <BlunderPuzzleOverlay
+        challenge={puzzleChallenge}
+        onClose={() => setPuzzleChallenge(null)}
+      />
+    ) : null}
     </ReviewCoachProvider>
   );
 }
@@ -1709,6 +2036,7 @@ function MovesList({
   openingByPly,
   moveFlagsByPly,
   exitTheoryPly,
+  highlightPlies,
   onSelect,
   variationTree,
   cursor,
@@ -1721,11 +2049,17 @@ function MovesList({
   openingByPly: Array<Opening | null>;
   moveFlagsByPly: MoveFlags[];
   exitTheoryPly: number;
+  /** When set, dim non-listed plies (error filter). */
+  highlightPlies?: number[] | null;
   onSelect: (idx: number) => void;
   variationTree: ReviewVariationTree;
   cursor: ReviewCursor;
   onSelectVariation: (position: number, steps: number[]) => void;
 }) {
+  const highlightSet =
+    highlightPlies && highlightPlies.length > 0
+      ? new Set(highlightPlies)
+      : null;
   const { t } = useLanguage();
   const rows: Array<{
     moveNumber: number;
@@ -1774,9 +2108,17 @@ function MovesList({
     });
   }
 
+  const visibleRows = highlightSet
+    ? rows.filter(
+        (row) =>
+          highlightSet.has(row.white.ply) ||
+          (row.black && highlightSet.has(row.black.ply))
+      )
+    : rows;
+
   return (
     <div className="text-sm font-mono">
-      {rows.map((row) => (
+      {visibleRows.map((row) => (
         <div
           key={row.moveNumber}
           className="grid grid-cols-[2.2rem_1fr_1fr] gap-1 py-0.5 border-b border-slate-800/60"
@@ -1788,6 +2130,7 @@ function MovesList({
             sanPly={row.white}
             verboseMove={verboseMainline?.[row.white.ply] ?? null}
             isActive={cursor.steps.length === 0 && currentIndex === row.white.ply + 1}
+            dimmed={!!highlightSet && !highlightSet.has(row.white.ply)}
             t={t}
             onSelect={onSelect}
           />
@@ -1796,6 +2139,7 @@ function MovesList({
               sanPly={row.black}
               verboseMove={verboseMainline?.[row.black.ply] ?? null}
               isActive={cursor.steps.length === 0 && currentIndex === row.black.ply + 1}
+              dimmed={!!highlightSet && !highlightSet.has(row.black.ply)}
               t={t}
               onSelect={onSelect}
             />
@@ -1836,6 +2180,7 @@ function MoveCell({
   sanPly,
   verboseMove,
   isActive,
+  dimmed = false,
   t,
   onSelect,
 }: {
@@ -1849,6 +2194,7 @@ function MoveCell({
   };
   verboseMove: Move | null;
   isActive: boolean;
+  dimmed?: boolean;
   t: ReturnType<typeof useLanguage>["t"];
   onSelect: (idx: number) => void;
 }) {
@@ -1865,7 +2211,7 @@ function MoveCell({
         isActive
           ? "bg-cyan-500/20 text-cyan-100 ring-1 ring-cyan-500/50"
           : "text-slate-200 hover:bg-slate-800/60"
-      }`}
+      } ${dimmed ? "opacity-35" : ""}`}
     >
       <SanNotation
         verboseMove={verboseMove}
