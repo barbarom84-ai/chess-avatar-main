@@ -1,6 +1,6 @@
 "use client";
 
-import { LayoutGrid, List } from "lucide-react";
+import { Grip, LayoutGrid, List } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useLanguage } from "@/lib/language-context";
 import type { LibraryViewMode } from "@/lib/library-view-mode";
@@ -33,7 +33,7 @@ export default function AvatarCardViewToggle({
         aria-pressed={mode === "list"}
       >
         <List className="h-3.5 w-3.5" />
-        <span className="text-xs">{t.avatarCard.viewList}</span>
+        <span className="text-xs hidden sm:inline">{t.avatarCard.viewList}</span>
       </Button>
       <Button
         type="button"
@@ -44,7 +44,18 @@ export default function AvatarCardViewToggle({
         aria-pressed={mode === "cards"}
       >
         <LayoutGrid className="h-3.5 w-3.5" />
-        <span className="text-xs">{t.avatarCard.viewCards}</span>
+        <span className="text-xs hidden sm:inline">{t.avatarCard.viewCards}</span>
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant={mode === "compact" ? "secondary" : "ghost"}
+        className="h-8 px-2.5 gap-1.5"
+        onClick={() => onChange("compact")}
+        aria-pressed={mode === "compact"}
+      >
+        <Grip className="h-3.5 w-3.5" />
+        <span className="text-xs hidden sm:inline">{t.avatarCard.viewCompact}</span>
       </Button>
     </div>
   );

@@ -324,13 +324,14 @@ export default function UserSavedAvatars({
                     : t.avatarsPage.noFilterResults}
               </AlertDescription>
             </Alert>
-          ) : viewMode === "cards" ? (
-            <AvatarTradingCardGrid>
+          ) : viewMode === "cards" || viewMode === "compact" ? (
+            <AvatarTradingCardGrid compact={viewMode === "compact"}>
               {filteredProfiles.map((profile) => (
                 <AvatarLibraryCard
                   key={profile.id}
                   profile={profile}
                   metadata={metadataMap.get(profile.id)}
+                  size={viewMode === "compact" ? "sm" : "lg"}
                   onPlay={handlePlayAgainst}
                   onDetails={handleViewDetails}
                   onDownload={handleDownload}

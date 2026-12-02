@@ -28,6 +28,8 @@ type AvatarLibraryCardProps = {
   onToggleFavorite?: () => void;
   collections?: ProfileCollection[];
   onAddToCollection?: (collectionId: string) => void;
+  /** Trading card size; default lg. Use sm for compact grids. */
+  size?: "xs" | "sm" | "md" | "lg";
 };
 
 export default function AvatarLibraryCard({
@@ -45,6 +47,7 @@ export default function AvatarLibraryCard({
   onToggleFavorite,
   collections,
   onAddToCollection,
+  size = "lg",
 }: AvatarLibraryCardProps) {
   const { t, lang } = useLanguage();
   const router = useRouter();
@@ -204,7 +207,7 @@ export default function AvatarLibraryCard({
       <AvatarTradingCard
         model={cardModel}
         labels={labels}
-        size="lg"
+        size={size}
         flippable={!compareMode}
         footer={footer}
         onDetails={() => onDetails(profile)}

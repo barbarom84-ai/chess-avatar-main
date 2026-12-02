@@ -155,13 +155,14 @@ export default function ArenaChampionsLibrary() {
                 </Button>
               )}
             </Alert>
-          ) : viewMode === "cards" ? (
-            <AvatarTradingCardGrid>
+          ) : viewMode === "cards" || viewMode === "compact" ? (
+            <AvatarTradingCardGrid compact={viewMode === "compact"}>
               {filteredProfiles.map((p) => (
                 <AvatarLibraryCard
                   key={p.id}
                   profile={p}
                   metadata={metadataMap.get(p.id)}
+                  size={viewMode === "compact" ? "sm" : "lg"}
                   onPlay={() => {
                     const configParam = encodeURIComponent(
                       JSON.stringify(p.config)

@@ -112,8 +112,8 @@ function PlayContent() {
 
   if (showBotSelection) {
     return (
-      <main className="min-h-screen theme-gradient theme-text-primary p-3 md:p-6">
-        <div className="max-w-[1400px] mx-auto space-y-4">
+      <main className="min-h-screen theme-gradient theme-text-primary p-2 sm:p-3 md:p-4">
+        <div className="max-w-[1800px] mx-auto space-y-4">
           <header>
             <h1 className="text-xl md:text-2xl font-bold text-slate-100">
               {t.play.selectOpponent}
@@ -121,7 +121,7 @@ function PlayContent() {
             <p className="text-slate-500 text-xs">{t.play.personalities.subtitle}</p>
           </header>
 
-          <div className="grid grid-cols-1 lg:grid-cols-[280px_1fr_220px] xl:grid-cols-[300px_1fr_240px] gap-4">
+          <div className="grid grid-cols-1 lg:grid-cols-[200px_1fr] xl:grid-cols-[220px_1fr_200px] gap-3 md:gap-4">
             <div className="order-1 space-y-3">
               <PlayModeRail
                 mode={pickerMode}
@@ -170,7 +170,7 @@ function PlayContent() {
               )}
             </div>
 
-            <div className="order-3 hidden lg:block">
+            <div className="order-3 hidden xl:block">
               <PlayMetaPanel
                 variant={pickerMode}
                 labels={{

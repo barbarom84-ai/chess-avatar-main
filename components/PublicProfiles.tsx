@@ -42,6 +42,14 @@ import { OPENINGS_DATABASE } from "@/lib/openings-library";
 import { useRouter } from "next/navigation";
 import ProfileDetailsModal from "./ProfileDetailsModal";
 import FetchErrorState from "@/components/FetchErrorState";
+import AvatarCardViewToggle from "@/components/AvatarCardViewToggle";
+import AvatarLibraryCard from "@/components/AvatarLibraryCard";
+import { AvatarTradingCardGrid } from "@/components/AvatarTradingCard";
+import {
+  readPlayViewMode,
+  writePlayViewMode,
+  type LibraryViewMode,
+} from "@/lib/library-view-mode";
 import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
@@ -51,6 +59,20 @@ const LIBRARY_STORAGE_DEDUPE = "chess-avatar.library.dedupe";
 const LIBRARY_STORAGE_LIMIT = "chess-avatar.library.limit";
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 150] as const;
 
+function playStyleLabel(
+  playStyle: string,
+  t: ReturnType<typeof useLanguage>["t"]
+): string {
+  const map: Record<string, string> = {
+    agressif: t.engineConfig.playStyleAggressive,
+    solide: t.engineConfig.playStyleSolid,
+    équilibré: t.engineConfig.playStyleBalanced,
+    positionnel: t.engineConfig.playStylePositional,
+    tactique: t.engineConfig.playStyleTactical,
+  };
+  return map[playStyle] || playStyle;
+}
+
 export default function PublicProfiles() {
   const { lang, t } = useLanguage();
   const router = useRouter();
@@ -58,14 +80,14 @@ export default function PublicProfiles() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [filter, setFilter] = useState<ProfileFilter>('all');
-  const [sort, setSort] = useState<ProfileSort>('date');
+  const [filter, setFilter] = useState<ProfileFilter>("all");
+  const [sort, setSort] = useState<ProfileSort>("date");
   const [platformFilter, setPlatformFilter] =
-    useState<ProfilePlatformFilter>('all');
+    useState<ProfilePlatformFilter>("all");
   /** Réduit les doublons (même pseudo + plateforme). Activé par défaut. */
   const [dedupeByIdentity, setDedupeByIdentity] = useState(true);
-  const [pageLimit, setPageLimit] =
-    useState<number>(50);
+  const [pageLimit, setPageLimit] = useState<number>(50);
+  const [viewMode, setViewMode] = useState<LibraryViewMode>("cards");
   const [selectedProfile, setSelectedProfile] = useState<DbProfile | null>(null);
   const [showDetailsModal, setShowDetailsModal] = useState(false);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
@@ -76,20 +98,21 @@ export default function PublicProfiles() {
   }, [searchQuery]);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === "undefined") return;
     try {
       const p = localStorage.getItem(LIBRARY_STORAGE_PLATFORM);
-      if (p === 'lichess' || p === 'chesscom' || p === 'all') {
+      if (p === "lichess" || p === "chesscom" || p === "all") {
         setPlatformFilter(p);
       }
       const d = localStorage.getItem(LIBRARY_STORAGE_DEDUPE);
-      if (d === '1') setDedupeByIdentity(true);
-      else if (d === '0') setDedupeByIdentity(false);
+      if (d === "1") setDedupeByIdentity(true);
+      else if (d === "0") setDedupeByIdentity(false);
       const l = localStorage.getItem(LIBRARY_STORAGE_LIMIT);
       const n = l ? parseInt(l, 10) : NaN;
       if (PAGE_SIZE_OPTIONS.includes(n as (typeof PAGE_SIZE_OPTIONS)[number])) {
         setPageLimit(n);
       }
+      setViewMode(readPlayViewMode());
     } catch {
       /* ignore */
     }
@@ -225,217 +248,133 @@ export default function PublicProfiles() {
 
   const isOwner = (profile: DbProfile) => currentUserId === profile.user_id;
 
+  const chipActive = (active: boolean, tone: "purple" | "cyan" | "indigo") => {
+    if (!active) {
+      return "bg-slate-950 border-slate-700 text-slate-300 hover:border-slate-500";
+    }
+    if (tone === "cyan") return "bg-cyan-600 text-white border-cyan-700";
+    if (tone === "indigo") return "bg-indigo-600 text-white border-indigo-700";
+    return "bg-purple-600 text-white border-purple-700";
+  };
+
   return (
     <Card className="bg-slate-900 border-slate-800">
-      <CardHeader>
-        <div className="flex items-center justify-between">
+      <CardHeader className="pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle className="flex items-center gap-2">
             <Library className="h-5 w-5 text-purple-400" />
             {t.library.title}
           </CardTitle>
-          <Badge variant="outline" className="text-purple-400 border-purple-400">
-            {t.library.profilesShown.replace('{count}', String(profiles.length))}
-          </Badge>
+          <div className="flex items-center gap-2">
+            <AvatarCardViewToggle
+              mode={viewMode}
+              onChange={(m) => {
+                setViewMode(m);
+                writePlayViewMode(m);
+              }}
+            />
+            <Badge variant="outline" className="text-purple-400 border-purple-400">
+              {t.library.profilesShown.replace("{count}", String(profiles.length))}
+            </Badge>
+          </div>
         </div>
       </CardHeader>
 
-      <CardContent className="space-y-4">
-        {/* Barre de recherche */}
-        <div className="flex gap-2">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-3 h-4 w-4 text-slate-500" />
-            <Input
-              placeholder={t.library.searchPlaceholder}
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-              className="pl-10 bg-slate-950 border-slate-700 text-slate-100"
-            />
-          </div>
-          <Button 
-            onClick={handleSearch}
-            disabled={loading}
-            className="bg-purple-600 hover:bg-purple-500 text-white font-semibold shadow-lg border border-purple-700"
-          >
-            {loading ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Search className="h-4 w-4" />
-            )}
-          </Button>
-        </div>
-
-        {/* Filtres et Tri */}
-        <div className="flex flex-col sm:flex-row gap-3">
-          {/* Filtres de visibilité */}
-          <div className="flex-1">
-            <div className="flex items-center gap-1 mb-1">
-              <Filter className="h-3 w-3 text-slate-400" />
-              <span className="text-xs text-slate-400">{t.library.visibility}</span>
+      <CardContent className="space-y-3">
+        <div className="rounded-xl border border-slate-800/80 bg-slate-950/40 p-3 space-y-3">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="relative min-w-0 flex-1">
+              <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500 pointer-events-none" />
+              <Input
+                placeholder={t.library.searchPlaceholder}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && handleSearch()}
+                className="pl-9 bg-slate-950 border-slate-700 text-slate-100"
+              />
             </div>
-            <div className="flex gap-1">
-              <Button
-                size="sm"
-                variant={filter === 'all' ? 'default' : 'outline'}
-                onClick={() => handleFilterChange('all')}
-                className={filter === 'all' 
-                  ? 'bg-purple-600 text-white border-purple-700' 
-                  : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-purple-500'
-                }
-              >
-                <Users className="h-3 w-3 mr-1" />
-                {t.library.all}
-              </Button>
-              <Button
-                size="sm"
-                variant={filter === 'public' ? 'default' : 'outline'}
-                onClick={() => handleFilterChange('public')}
-                className={filter === 'public' 
-                  ? 'bg-purple-600 text-white border-purple-700' 
-                  : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-purple-500'
-                }
-              >
-                <Unlock className="h-3 w-3 mr-1" />
-                {t.library.public}
-              </Button>
-              <Button
-                size="sm"
-                variant={filter === 'private' ? 'default' : 'outline'}
-                onClick={() => handleFilterChange('private')}
-                className={filter === 'private' 
-                  ? 'bg-purple-600 text-white border-purple-700' 
-                  : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-purple-500'
-                }
-              >
-                <Lock className="h-3 w-3 mr-1" />
-                {t.library.private}
-              </Button>
-              <Button
-                size="sm"
-                variant={filter === 'my' ? 'default' : 'outline'}
-                onClick={() => handleFilterChange('my')}
-                className={filter === 'my' 
-                  ? 'bg-purple-600 text-white border-purple-700' 
-                  : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-purple-500'
-                }
-              >
-                {t.library.myProfiles}
-              </Button>
-            </div>
+            <Button
+              onClick={handleSearch}
+              disabled={loading}
+              className="bg-purple-600 hover:bg-purple-500 text-white shrink-0"
+            >
+              {loading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Search className="h-4 w-4" />
+              )}
+            </Button>
           </div>
 
-          {/* Tri */}
-          <div className="flex-1">
-            <div className="flex items-center gap-1 mb-1">
-              <ArrowUpDown className="h-3 w-3 text-slate-400" />
-              <span className="text-xs text-slate-400">{t.library.sortBy}</span>
-            </div>
-            <div className="flex gap-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Filter className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+            {(
+              [
+                ["all", t.library.all, Users],
+                ["public", t.library.public, Unlock],
+                ["private", t.library.private, Lock],
+                ["my", t.library.myProfiles, User],
+              ] as const
+            ).map(([key, label, Icon]) => (
               <Button
+                key={key}
                 size="sm"
-                variant={sort === 'date' ? 'default' : 'outline'}
-                onClick={() => handleSortChange('date')}
-                className={sort === 'date' 
-                  ? 'bg-cyan-600 text-white border-cyan-700' 
-                  : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-cyan-500'
-                }
+                variant={filter === key ? "default" : "outline"}
+                onClick={() => handleFilterChange(key)}
+                className={chipActive(filter === key, "purple")}
               >
-                {t.library.date}
+                <Icon className="h-3 w-3" />
+                <span className="hidden sm:inline">{label}</span>
               </Button>
+            ))}
+            <span className="mx-1 h-4 w-px bg-slate-700 hidden sm:block" />
+            <ArrowUpDown className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+            {(
+              [
+                ["date", t.library.date],
+                ["elo", t.library.elo],
+                ["name", t.library.name],
+                ["difficulty", t.library.difficulty],
+              ] as const
+            ).map(([key, label]) => (
               <Button
+                key={key}
                 size="sm"
-                variant={sort === 'elo' ? 'default' : 'outline'}
-                onClick={() => handleSortChange('elo')}
-                className={sort === 'elo' 
-                  ? 'bg-cyan-600 text-white border-cyan-700' 
-                  : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-cyan-500'
-                }
+                variant={sort === key ? "default" : "outline"}
+                onClick={() => handleSortChange(key)}
+                className={chipActive(sort === key, "cyan")}
               >
-                {t.library.elo}
+                {label}
               </Button>
-              <Button
-                size="sm"
-                variant={sort === 'name' ? 'default' : 'outline'}
-                onClick={() => handleSortChange('name')}
-                className={sort === 'name' 
-                  ? 'bg-cyan-600 text-white border-cyan-700' 
-                  : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-cyan-500'
-                }
-              >
-                {t.library.name}
-              </Button>
-              <Button
-                size="sm"
-                variant={sort === 'difficulty' ? 'default' : 'outline'}
-                onClick={() => handleSortChange('difficulty')}
-                className={sort === 'difficulty' 
-                  ? 'bg-cyan-600 text-white border-cyan-700' 
-                  : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-cyan-500'
-                }
-              >
-                {t.library.difficulty}
-              </Button>
-            </div>
-          </div>
-        </div>
-
-        {/* Plateforme + dédoublonnage + taille de page */}
-        <div className="flex flex-col lg:flex-row gap-4 pt-1 border-t border-slate-800">
-          <div className="flex-1 space-y-2">
-            <div className="flex items-center gap-1 mb-1">
-              <Globe className="h-3 w-3 text-slate-400" />
-              <span className="text-xs text-slate-400">
-                {t.library.platformFilter}
-              </span>
-            </div>
-            <div className="flex flex-wrap gap-1">
-              <Button
-                size="sm"
-                variant={platformFilter === 'all' ? 'default' : 'outline'}
-                onClick={() => setPlatformFilter('all')}
-                className={
-                  platformFilter === 'all'
-                    ? 'bg-indigo-600 text-white border-indigo-700'
-                    : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-indigo-500'
-                }
-              >
-                {t.library.platformAll}
-              </Button>
-              <Button
-                size="sm"
-                variant={platformFilter === 'lichess' ? 'default' : 'outline'}
-                onClick={() => setPlatformFilter('lichess')}
-                className={
-                  platformFilter === 'lichess'
-                    ? 'bg-blue-600 text-white border-blue-700'
-                    : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-blue-500'
-                }
-              >
-                {t.library.platformLichess}
-              </Button>
-              <Button
-                size="sm"
-                variant={platformFilter === 'chesscom' ? 'default' : 'outline'}
-                onClick={() => setPlatformFilter('chesscom')}
-                className={
-                  platformFilter === 'chesscom'
-                    ? 'bg-green-700 text-white border-green-600'
-                    : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-green-500'
-                }
-              >
-                {t.library.platformChesscom}
-              </Button>
-            </div>
+            ))}
           </div>
 
-          <div className="flex-1 flex flex-col sm:flex-row sm:items-end gap-4">
-            <div className="flex-1 space-y-2 rounded-lg border border-slate-800 bg-slate-950/50 p-3">
-              <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-800">
+            <Globe className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+            {(
+              [
+                ["all", t.library.platformAll, "indigo"],
+                ["lichess", t.library.platformLichess, "indigo"],
+                ["chesscom", t.library.platformChesscom, "indigo"],
+              ] as const
+            ).map(([key, label]) => (
+              <Button
+                key={key}
+                size="sm"
+                variant={platformFilter === key ? "default" : "outline"}
+                onClick={() => setPlatformFilter(key)}
+                className={chipActive(platformFilter === key, "indigo")}
+              >
+                {label}
+              </Button>
+            ))}
+            <div className="flex items-center gap-2 ml-auto min-w-0">
+              <div className="flex items-center gap-2 rounded-md border border-slate-800 bg-slate-950/60 px-2 py-1">
+                <CopyMinus className="h-3.5 w-3.5 text-amber-400 shrink-0" />
                 <Label
                   htmlFor="library-dedupe"
-                  className="text-xs text-slate-300 flex items-center gap-2 cursor-pointer"
+                  className="text-[11px] text-slate-300 cursor-pointer whitespace-nowrap"
                 >
-                  <CopyMinus className="h-3.5 w-3.5 text-amber-400 shrink-0" />
                   {t.library.dedupeTitle}
                 </Label>
                 <Switch
@@ -444,15 +383,10 @@ export default function PublicProfiles() {
                   onCheckedChange={setDedupeByIdentity}
                 />
               </div>
-              <p className="text-[10px] text-slate-500 leading-snug">
-                {t.library.dedupeHint}
-              </p>
-            </div>
-            <div className="sm:w-40 space-y-1">
-              <Label className="text-xs text-slate-400">{t.library.pageSize}</Label>
               <select
                 id="library-page-limit"
-                className="w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-2 text-sm text-slate-100"
+                aria-label={t.library.pageSize}
+                className="rounded-md border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-100"
                 value={pageLimit}
                 onChange={(e) => setPageLimit(Number(e.target.value))}
               >
@@ -466,13 +400,11 @@ export default function PublicProfiles() {
           </div>
         </div>
 
-        {/* Liste des profils */}
         {!isSupabaseConfigured ? (
           <Alert className="bg-orange-900/10 border-orange-700">
             <Database className="h-4 w-4 text-orange-400" />
             <AlertDescription className="text-orange-300 text-sm">
-              {t.library.needsSupabase}
-              {' '}{t.library.checkDocs}
+              {t.library.needsSupabase} {t.library.checkDocs}
             </AlertDescription>
           </Alert>
         ) : loading ? (
@@ -494,113 +426,122 @@ export default function PublicProfiles() {
               {searchQuery ? t.library.noProfiles : t.library.noPublicProfiles}
             </AlertDescription>
           </Alert>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[600px] overflow-y-auto">
+        ) : viewMode === "cards" || viewMode === "compact" ? (
+          <AvatarTradingCardGrid compact={viewMode === "compact"}>
             {profiles.map((profile) => (
-              <Card 
+              <AvatarLibraryCard
                 key={profile.id}
-                className="bg-slate-950 border-slate-800 hover:border-purple-700 transition-colors"
+                profile={profile}
+                size={viewMode === "compact" ? "sm" : "lg"}
+                onPlay={handlePlayAgainst}
+                onDetails={handleViewDetails}
+                onDownload={handleDownload}
+              />
+            ))}
+          </AvatarTradingCardGrid>
+        ) : (
+          <div className="space-y-2">
+            {profiles.map((profile) => (
+              <div
+                key={profile.id}
+                className="rounded-xl border border-slate-800 bg-slate-950/80 p-3 hover:border-purple-600/50 transition-colors"
               >
-                <CardContent className="p-4 space-y-3">
-                  {/* Header */}
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h3 className="font-bold text-slate-200">{profile.username}</h3>
-                        <Badge 
-                          variant="outline" 
-                          className={`text-xs ${
-                            profile.platform === 'chesscom' 
-                              ? 'border-green-500 text-green-300 bg-green-500/10' 
-                              : 'border-blue-500 text-blue-300 bg-blue-500/10'
-                          }`}
-                        >
-                          {profile.platform === 'chesscom' ? 'Chess.com' : 'Lichess'}
-                        </Badge>
-                        {profile.is_public ? (
-                          <Unlock className="h-3 w-3 text-green-400" />
-                        ) : (
-                          <Lock className="h-3 w-3 text-orange-400" />
-                        )}
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between min-w-0">
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <h3
+                        className="font-semibold text-slate-100 truncate"
+                        title={profile.username}
+                      >
+                        {profile.username}
+                      </h3>
+                      <Badge
+                        variant="outline"
+                        className={`text-[10px] shrink-0 ${
+                          profile.platform === "chesscom"
+                            ? "border-green-500 text-green-300 bg-green-500/10"
+                            : "border-blue-500 text-blue-300 bg-blue-500/10"
+                        }`}
+                      >
+                        {profile.platform === "chesscom" ? "Chess.com" : "Lichess"}
+                      </Badge>
+                      {profile.is_public ? (
+                        <Unlock className="h-3.5 w-3.5 text-green-400 shrink-0" />
+                      ) : (
+                        <Lock className="h-3.5 w-3.5 text-orange-400 shrink-0" />
+                      )}
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] text-amber-400 border-amber-400 shrink-0"
+                      >
+                        ELO {profile.config.elo}
+                      </Badge>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 text-xs max-w-lg">
+                      <div className="rounded-md bg-slate-900/80 px-2 py-1.5 min-w-0">
+                        <div className="text-slate-500 truncate">{t.library.style}</div>
+                        <div className="font-medium text-slate-200 truncate">
+                          {playStyleLabel(profile.config.playStyle, t)}
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2 mt-1">
-                        <Badge variant="outline" className="text-xs text-amber-400 border-amber-400">
-                          ELO {profile.config.elo}
-                        </Badge>
-                        <Badge variant="outline" className="text-xs">
-                          {t.engineConfig.depthLevel} {profile.config.difficulty}
-                        </Badge>
+                      <div className="rounded-md bg-slate-900/80 px-2 py-1.5 min-w-0">
+                        <div className="text-slate-500 truncate">
+                          {t.library.aggression}
+                        </div>
+                        <div className="font-medium text-red-400 tabular-nums">
+                          {profile.config.aggressiveness}%
+                        </div>
+                      </div>
+                      <div className="rounded-md bg-slate-900/80 px-2 py-1.5 min-w-0">
+                        <div className="text-slate-500 truncate">{t.library.depth}</div>
+                        <div className="font-medium text-purple-300 tabular-nums">
+                          {profile.config.depth}
+                        </div>
                       </div>
                     </div>
-                    <Globe className="h-5 w-5 text-purple-400" />
+                    <p className="text-[11px] text-slate-500 truncate">
+                      {profile.config.creatorName ? (
+                        <>
+                          <User className="inline h-3 w-3 mr-1 align-text-bottom" />
+                          {profile.config.creatorName}
+                          <span className="mx-1">·</span>
+                        </>
+                      ) : null}
+                      {t.library.createdOn}{" "}
+                      {new Date(profile.created_at).toLocaleDateString(
+                        lang === "fr" ? "fr-FR" : "en-US"
+                      )}
+                    </p>
                   </div>
-
-                  {/* Stats */}
-                  <div className="grid grid-cols-3 gap-2 text-xs">
-                    <div className="text-center bg-slate-900 p-2 rounded">
-                      <div className="text-slate-400">{t.library.style}</div>
-                      <div className="font-semibold text-slate-200 capitalize">{
-                        ({
-                          'agressif': t.engineConfig.playStyleAggressive,
-                          'solide': t.engineConfig.playStyleSolid,
-                          'équilibré': t.engineConfig.playStyleBalanced,
-                          'positionnel': t.engineConfig.playStylePositional,
-                          'tactique': t.engineConfig.playStyleTactical,
-                        } as Record<string, string>)[profile.config.playStyle] || profile.config.playStyle
-                      }</div>
-                    </div>
-                    <div className="text-center bg-slate-900 p-2 rounded">
-                      <div className="text-slate-400">{t.library.aggression}</div>
-                      <div className="font-semibold text-red-400">{profile.config.aggressiveness}%</div>
-                    </div>
-                    <div className="text-center bg-slate-900 p-2 rounded">
-                      <div className="text-slate-400">{t.library.depth}</div>
-                      <div className="font-semibold text-purple-400">{profile.config.depth}</div>
-                    </div>
-                  </div>
-
-                  {/* Actions */}
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <Button
                       size="sm"
                       onClick={() => handlePlayAgainst(profile)}
-                      className="bg-blue-600 hover:bg-blue-500 text-white font-semibold shadow-md border border-blue-700"
+                      className="bg-blue-600 hover:bg-blue-500 h-8 w-8 px-0"
                       title={t.engineConfig.playAgainstProfile}
                     >
-                      <Play className="h-3 w-3" />
+                      <Play className="h-3.5 w-3.5" />
                     </Button>
                     <Button
                       size="sm"
                       onClick={() => handleViewDetails(profile)}
-                      className="bg-purple-600 hover:bg-purple-500 text-white font-semibold shadow-md border border-purple-700"
+                      className="bg-purple-600 hover:bg-purple-500 h-8 w-8 px-0"
                       title={t.engineConfig.viewDetails}
                     >
-                      <Settings className="h-3 w-3" />
+                      <Settings className="h-3.5 w-3.5" />
                     </Button>
                     <Button
                       size="sm"
                       variant="outline"
                       onClick={() => handleDownload(profile)}
-                      className="border-2 border-green-500 bg-green-500/10 text-green-300 hover:bg-green-500/20 font-semibold shadow-sm"
+                      className="border-green-500/50 h-8 w-8 px-0"
                       title={t.engineConfig.exportJsonLabel}
                     >
-                      <Download className="h-3 w-3" />
+                      <Download className="h-3.5 w-3.5" />
                     </Button>
                   </div>
-
-                  {/* Creator & Date */}
-                  <div className="text-xs text-slate-600 text-center flex items-center justify-center gap-1">
-                    {profile.config.creatorName && (
-                      <>
-                        <User className="h-3 w-3" />
-                        <span className="text-slate-400">{profile.config.creatorName}</span>
-                        <span>·</span>
-                      </>
-                    )}
-                    {t.library.createdOn} {new Date(profile.created_at).toLocaleDateString(lang === 'fr' ? 'fr-FR' : 'en-US')}
-                  </div>
-                </CardContent>
-              </Card>
+                </div>
+              </div>
             ))}
           </div>
         )}

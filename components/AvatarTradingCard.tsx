@@ -757,10 +757,15 @@ type AvatarTradingCardGridProps = {
 export function AvatarTradingCardGrid({
   children,
   className = "",
-}: AvatarTradingCardGridProps) {
+  compact = false,
+}: AvatarTradingCardGridProps & { compact?: boolean }) {
   return (
     <div
-      className={`grid w-full gap-5 [grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr))] ${className}`}
+      className={
+        compact
+          ? `grid w-full gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,160px),1fr))] ${className}`
+          : `grid w-full gap-5 [grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr))] ${className}`
+      }
     >
       {children}
     </div>

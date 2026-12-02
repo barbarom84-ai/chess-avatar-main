@@ -1,15 +1,36 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Atom, Crown, Flame, Landmark, Play, RotateCcw, Sparkles, Swords } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  Atom,
+  Crown,
+  Flame,
+  Landmark,
+  Play,
+  RotateCcw,
+  Search,
+  Sparkles,
+  Swords,
+} from "lucide-react";
+import AvatarCardViewToggle from "@/components/AvatarCardViewToggle";
+import AvatarTradingCard, {
+  AvatarTradingCardGrid,
+} from "@/components/AvatarTradingCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
-import StyleRadarChart from "@/components/StyleRadarChart";
+import { getAvatarCardLabels } from "@/lib/avatar-card-labels";
 import { useLanguage } from "@/lib/language-context";
+import {
+  readPlayViewMode,
+  writePlayViewMode,
+  type LibraryViewMode,
+} from "@/lib/library-view-mode";
 import { getOpeningById, getOpeningName } from "@/lib/openings-library";
+import { personalityToAvatarCardModel } from "@/lib/personality-avatar-card";
 import {
   listPersonalityOpponents,
   personalityArchetype,
@@ -22,7 +43,6 @@ import {
 } from "@/lib/personality-opponents";
 import {
   personalityPlayHref,
-  playingStyleFromPersonality,
   resolvePersonalityStyle,
   type PersonalityStyleOverrides,
 } from "@/lib/personality-to-engine";
@@ -130,41 +150,51 @@ const ACCENT: Record<
     bar: "bg-teal-400",
   },
   slate: {
-    ring: "ring-slate-300/60",
+    ring: "ring-slate-400/60",
     bg: "bg-slate-500/15",
-    text: "text-slate-200",
-    border: "border-slate-400/40",
-    bar: "bg-slate-300",
+    text: "text-slate-300",
+    border: "border-slate-500/40",
+    bar: "bg-slate-400",
   },
 };
+
+type PersonalitySort = "elo" | "name" | "difficulty";
 
 function openingLabel(id: string, lang: string): string {
   const op = getOpeningById(id);
   return op ? getOpeningName(op, lang) : id;
 }
 
-function MiniBars({
+function LabeledMiniBars({
   opponent,
   overrides,
+  labels,
 }: {
   opponent: PersonalityOpponent;
   overrides: PersonalityStyleOverrides;
+  labels: { aggression: string; risk: string; positional: string };
 }) {
   const resolved = resolvePersonalityStyle(opponent, overrides);
   const accent = ACCENT[opponent.accent];
   const rows = [
-    { key: "a", value: resolved.aggression },
-    { key: "r", value: resolved.risk },
-    { key: "p", value: resolved.positional },
+    { key: "a", label: labels.aggression, value: resolved.aggression },
+    { key: "r", label: labels.risk, value: resolved.risk },
+    { key: "p", label: labels.positional, value: resolved.positional },
   ];
   return (
-    <div className="flex flex-col gap-1 mt-2" aria-hidden>
+    <div className="flex flex-col gap-1.5 mt-2 min-w-0">
       {rows.map((row) => (
-        <div key={row.key} className="h-1 rounded-full bg-slate-800 overflow-hidden">
-          <div
-            className={`h-full ${accent.bar}`}
-            style={{ width: `${row.value}%` }}
-          />
+        <div key={row.key} className="min-w-0">
+          <div className="flex items-center justify-between gap-2 text-[10px] leading-none mb-0.5">
+            <span className="text-slate-500 truncate">{row.label}</span>
+            <span className="text-slate-400 tabular-nums shrink-0">{row.value}</span>
+          </div>
+          <div className="h-1 rounded-full bg-slate-800 overflow-hidden">
+            <div
+              className={`h-full ${accent.bar}`}
+              style={{ width: `${row.value}%` }}
+            />
+          </div>
         </div>
       ))}
     </div>
@@ -178,28 +208,71 @@ export default function PersonalityOpponentPicker({
 }) {
   const { lang, t } = useLanguage();
   const copy = t.play.personalities;
+  const cardLabels = useMemo(() => getAvatarCardLabels(t), [t]);
   const [kindFilter, setKindFilter] = useState<PersonalityKind | "all">("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sortBy, setSortBy] = useState<PersonalitySort>("elo");
+  const [viewMode, setViewMode] = useState<LibraryViewMode>("cards");
   const [selectedId, setSelectedId] = useState<string>(
     listPersonalityOpponents("legend")[0]?.id ?? "tal"
   );
   const [overrides, setOverrides] = useState<PersonalityStyleOverrides>({});
 
-  const opponents = useMemo(
-    () =>
+  useEffect(() => {
+    setViewMode(readPlayViewMode());
+  }, []);
+
+  const opponents = useMemo(() => {
+    const base =
       kindFilter === "all"
         ? listPersonalityOpponents()
-        : listPersonalityOpponents(kindFilter),
-    [kindFilter]
-  );
+        : listPersonalityOpponents(kindFilter);
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = !q
+      ? base
+      : base.filter((p) => {
+          const hay = [
+            personalityDisplayName(p, lang),
+            personalityEra(p, lang),
+            personalityArchetype(p, lang),
+            personalityBio(p, lang),
+            p.years ?? "",
+            p.id,
+          ]
+            .join(" ")
+            .toLowerCase();
+          return hay.includes(q);
+        });
+
+    const sorted = [...filtered];
+    sorted.sort((a, b) => {
+      if (sortBy === "name") {
+        return personalityDisplayName(a, lang).localeCompare(
+          personalityDisplayName(b, lang),
+          lang
+        );
+      }
+      if (sortBy === "difficulty") {
+        return b.difficulty - a.difficulty || b.elo - a.elo;
+      }
+      return b.elo - a.elo;
+    });
+    return sorted;
+  }, [kindFilter, searchQuery, sortBy, lang]);
+
+  useEffect(() => {
+    if (opponents.length === 0) return;
+    if (!opponents.some((p) => p.id === selectedId)) {
+      setSelectedId(opponents[0].id);
+      setOverrides({});
+    }
+  }, [opponents, selectedId]);
 
   const selected =
-    opponents.find((p) => p.id === selectedId) ?? opponents[0];
+    opponents.find((p) => p.id === selectedId) ?? opponents[0] ?? null;
 
   const resolved = selected
     ? resolvePersonalityStyle(selected, overrides)
-    : null;
-  const radarStyle = selected
-    ? playingStyleFromPersonality(selected, overrides)
     : null;
 
   const handleSelect = (id: string) => {
@@ -211,104 +284,234 @@ export default function PersonalityOpponentPicker({
     ? personalityPlayHref(selected.id, overrides, selected)
     : "/play";
 
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center gap-2">
-        {(
-          [
-            ["all", copy.filterAll, Swords],
-            ["legend", copy.legends, Crown],
-            ["fiction", copy.fiction, Sparkles],
-            ["science", copy.science, Atom],
-            ["archetype", copy.archetypes, Landmark],
-          ] as const
-        ).map(([key, label, Icon]) => (
-          <Button
-            key={key}
-            type="button"
-            size="sm"
-            variant={kindFilter === key ? "default" : "outline"}
-            className={
-              kindFilter === key
-                ? "bg-cyan-600 hover:bg-cyan-500 text-white border-cyan-500"
-                : "border-slate-600 text-slate-200"
-            }
-            onClick={() => setKindFilter(key)}
-          >
-            <Icon className="h-3.5 w-3.5" />
-            {label}
-          </Button>
-        ))}
-      </div>
+  const barLabels = {
+    aggression: copy.aggression,
+    risk: copy.risk,
+    positional: copy.positional,
+  };
 
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_minmax(280px,380px)] gap-6 items-start">
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
-          {opponents.map((p) => {
-            const accent = ACCENT[p.accent];
-            const selectedCard = selected?.id === p.id;
-            return (
-              <button
-                key={p.id}
+  const renderTradingCard = (p: PersonalityOpponent, compact: boolean) => {
+    const model = personalityToAvatarCardModel(
+      p,
+      cardLabels,
+      lang,
+      selected?.id === p.id ? overrides : {}
+    );
+    const selectedCard = selected?.id === p.id;
+    return (
+      <div
+        key={p.id}
+        className={selectedCard ? `rounded-xl ring-2 ${ACCENT[p.accent].ring}` : ""}
+      >
+        <AvatarTradingCard
+          model={model}
+          labels={cardLabels}
+          size={compact ? "sm" : "md"}
+          flippable
+          className="w-full"
+          onClick={() => handleSelect(p.id)}
+          footer={
+            <div className="flex items-center justify-center gap-1" data-card-action>
+              <Button
                 type="button"
+                size="sm"
+                variant={selectedCard ? "secondary" : "ghost"}
+                className="h-8 px-2 text-xs"
                 onClick={() => handleSelect(p.id)}
-                className={`text-left rounded-xl border bg-slate-900/80 p-3 transition-all hover:border-cyan-500/50 ${
-                  selectedCard
-                    ? `ring-2 ${accent.ring} ${accent.border} ${accent.bg}`
-                    : "border-slate-700/80"
-                }`}
               >
-                <div className="flex items-start gap-3">
-                  {p.portraitUrl ? (
-                    <img
-                      src={p.portraitUrl}
-                      alt=""
-                      className={`h-12 w-12 shrink-0 rounded-full border ${accent.border} object-cover bg-slate-950`}
-                    />
-                  ) : (
-                    <div
-                      className={`h-12 w-12 shrink-0 rounded-full border ${accent.border} ${accent.bg} ${accent.text} flex items-center justify-center font-bold text-sm`}
-                      aria-hidden
-                    >
-                      {p.portraitInitials}
-                    </div>
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="font-semibold text-slate-100 truncate">
-                      {personalityDisplayName(p, lang)}
-                    </p>
-                    <p className="text-[11px] text-slate-400 truncate">
-                      {personalityEra(p, lang)}
-                      {p.years ? ` · ${p.years}` : ""}
-                    </p>
-                    <div className="flex flex-wrap gap-1 mt-1.5">
-                      <Badge
-                        variant="outline"
-                        className={`text-[10px] h-4 px-1.5 ${accent.border} ${accent.text}`}
-                      >
-                        {personalityArchetype(p, lang)}
-                      </Badge>
-                      <Badge
-                        variant="outline"
-                        className="text-[10px] h-4 px-1.5 border-slate-600 text-slate-400"
-                      >
-                        {p.elo} Elo
-                      </Badge>
-                    </div>
-                  </div>
-                </div>
-                <MiniBars
-                  opponent={p}
-                  overrides={selectedCard ? overrides : {}}
-                />
-              </button>
-            );
-          })}
+                {copy.selectCard}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                className="h-8 px-2 bg-cyan-600 hover:bg-cyan-500 text-white"
+                onClick={() =>
+                  onPlay(
+                    personalityPlayHref(
+                      p.id,
+                      selected?.id === p.id ? overrides : {},
+                      p
+                    )
+                  )
+                }
+              >
+                <Play className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{copy.startGame}</span>
+              </Button>
+            </div>
+          }
+        />
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="space-y-3 rounded-xl border border-slate-800/80 bg-slate-950/40 p-3">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+          <div className="relative min-w-0 flex-1">
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500 pointer-events-none" />
+            <Input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={copy.searchPlaceholder}
+              className="pl-9 bg-slate-950 border-slate-700 text-slate-100"
+              autoComplete="off"
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Label className="text-xs text-slate-500 whitespace-nowrap">
+              {copy.sortBy}
+            </Label>
+            <select
+              className="rounded-md border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-100"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as PersonalitySort)}
+              aria-label={copy.sortBy}
+            >
+              <option value="elo">{copy.sortElo}</option>
+              <option value="name">{copy.sortName}</option>
+              <option value="difficulty">{copy.sortDifficulty}</option>
+            </select>
+            <AvatarCardViewToggle
+              mode={viewMode}
+              onChange={(m) => {
+                setViewMode(m);
+                writePlayViewMode(m);
+              }}
+            />
+          </div>
         </div>
 
-        {selected && resolved && radarStyle && (
-          <Card className="flex max-h-[min(42rem,calc(100dvh-6rem))] flex-col overflow-hidden bg-slate-900 border-slate-700/80 lg:sticky lg:top-20">
-            <CardContent className="flex-1 space-y-4 overflow-y-auto pt-5 pb-3">
-              <div className="flex items-start gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {(
+            [
+              ["all", copy.filterAll, Swords],
+              ["legend", copy.legends, Crown],
+              ["fiction", copy.fiction, Sparkles],
+              ["science", copy.science, Atom],
+              ["archetype", copy.archetypes, Landmark],
+            ] as const
+          ).map(([key, label, Icon]) => (
+            <Button
+              key={key}
+              type="button"
+              size="sm"
+              variant={kindFilter === key ? "default" : "outline"}
+              className={
+                kindFilter === key
+                  ? "bg-cyan-600 hover:bg-cyan-500 text-white border-cyan-500"
+                  : "border-slate-600 text-slate-200"
+              }
+              onClick={() => setKindFilter(key)}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {label}
+            </Button>
+          ))}
+          <span className="text-xs text-slate-500 ml-auto tabular-nums">
+            {copy.resultCount.replace("{n}", String(opponents.length))}
+          </span>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 xl:grid-cols-[1fr_minmax(260px,320px)] gap-4 items-start">
+        <div className="min-w-0">
+          {opponents.length === 0 ? (
+            <p className="text-sm text-slate-400 py-8 text-center">
+              {copy.noSearchResults}
+            </p>
+          ) : viewMode === "list" ? (
+            <div className="space-y-2">
+              {opponents.map((p) => {
+                const accent = ACCENT[p.accent];
+                const selectedCard = selected?.id === p.id;
+                const name = personalityDisplayName(p, lang);
+                const era = personalityEra(p, lang);
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => handleSelect(p.id)}
+                    className={`w-full text-left rounded-xl border bg-slate-900/80 p-3 transition-all hover:border-cyan-500/50 ${
+                      selectedCard
+                        ? `ring-2 ${accent.ring} ${accent.border} ${accent.bg}`
+                        : "border-slate-700/80"
+                    }`}
+                  >
+                    <div className="flex items-start gap-3 min-w-0">
+                      {p.portraitUrl ? (
+                        <img
+                          src={p.portraitUrl}
+                          alt=""
+                          className={`h-12 w-12 shrink-0 rounded-full border ${accent.border} object-cover bg-slate-950`}
+                        />
+                      ) : (
+                        <div
+                          className={`h-12 w-12 shrink-0 rounded-full border ${accent.border} ${accent.bg} ${accent.text} flex items-center justify-center font-bold text-sm`}
+                          aria-hidden
+                        >
+                          {p.portraitInitials}
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p
+                              className="font-semibold text-slate-100 truncate"
+                              title={name}
+                            >
+                              {name}
+                            </p>
+                            <p
+                              className="text-[11px] text-slate-400 truncate"
+                              title={
+                                era + (p.years ? ` · ${p.years}` : "")
+                              }
+                            >
+                              {era}
+                              {p.years ? ` · ${p.years}` : ""}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap gap-1 shrink-0">
+                            <Badge
+                              variant="outline"
+                              className={`text-[10px] h-5 px-1.5 ${accent.border} ${accent.text}`}
+                            >
+                              {personalityArchetype(p, lang)}
+                            </Badge>
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] h-5 px-1.5 border-slate-600 text-slate-400"
+                            >
+                              {p.elo} Elo
+                            </Badge>
+                          </div>
+                        </div>
+                        <LabeledMiniBars
+                          opponent={p}
+                          overrides={selectedCard ? overrides : {}}
+                          labels={barLabels}
+                        />
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <AvatarTradingCardGrid compact={viewMode === "compact"}>
+              {opponents.map((p) =>
+                renderTradingCard(p, viewMode === "compact")
+              )}
+            </AvatarTradingCardGrid>
+          )}
+        </div>
+
+        {selected && resolved && (
+          <Card className="flex max-h-[min(36rem,calc(100dvh-5rem))] flex-col overflow-hidden bg-slate-900 border-slate-700/80 xl:sticky xl:top-20">
+            <CardContent className="flex-1 space-y-3 overflow-y-auto pt-5 pb-3">
+              <div className="flex items-start gap-3 min-w-0">
                 {selected.portraitUrl ? (
                   <img
                     src={selected.portraitUrl}
@@ -322,35 +525,49 @@ export default function PersonalityOpponentPicker({
                     {selected.portraitInitials}
                   </div>
                 )}
-                <div>
-                  <h2 className="text-lg font-bold text-cyan-100">
+                <div className="min-w-0">
+                  <h2
+                    className="text-lg font-bold text-cyan-100 truncate"
+                    title={personalityDisplayName(selected, lang)}
+                  >
                     {personalityDisplayName(selected, lang)}
                   </h2>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-slate-400 truncate">
                     {personalityEra(selected, lang)}
                     {selected.years ? ` · ${selected.years}` : ""}
                   </p>
+                  <div className="flex flex-wrap gap-1 mt-1.5">
+                    <Badge
+                      variant="outline"
+                      className={`text-[10px] ${ACCENT[selected.accent].border} ${ACCENT[selected.accent].text}`}
+                    >
+                      {personalityArchetype(selected, lang)}
+                    </Badge>
+                    <Badge
+                      variant="outline"
+                      className="text-[10px] border-slate-600 text-slate-400"
+                    >
+                      {selected.elo} Elo
+                    </Badge>
+                  </div>
                 </div>
               </div>
+
               <p className="text-sm text-slate-300 leading-relaxed">
                 {personalityBio(selected, lang)}
               </p>
-
-              <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-2">
-                <StyleRadarChart style={radarStyle} />
-              </div>
 
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1.5">
                   {copy.openings}
                 </p>
-                <p className="text-xs text-slate-300">
+                <p className="text-xs text-slate-300 break-words">
                   <span className="text-slate-500">{copy.white}: </span>
                   {selected.whiteOpenings
                     .map((o) => openingLabel(o.id, lang))
                     .join(" · ")}
                 </p>
-                <p className="text-xs text-slate-300 mt-1">
+                <p className="text-xs text-slate-300 mt-1 break-words">
                   <span className="text-slate-500">{copy.black}: </span>
                   {selected.blackOpenings
                     .map((o) => openingLabel(o.id, lang))
@@ -359,16 +576,16 @@ export default function PersonalityOpponentPicker({
               </div>
 
               <div className="space-y-4 pt-1">
-                <div className="flex items-center justify-between">
-                  <p className="text-sm font-semibold text-cyan-200 flex items-center gap-1.5">
-                    <Flame className="h-4 w-4" />
-                    {copy.tweakTitle}
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-semibold text-cyan-200 flex items-center gap-1.5 min-w-0">
+                    <Flame className="h-4 w-4 shrink-0" />
+                    <span className="truncate">{copy.tweakTitle}</span>
                   </p>
                   <Button
                     type="button"
                     size="sm"
                     variant="ghost"
-                    className="h-7 text-xs text-slate-400"
+                    className="h-7 text-xs text-slate-400 shrink-0"
                     onClick={() => setOverrides({})}
                   >
                     <RotateCcw className="h-3 w-3" />
@@ -378,9 +595,9 @@ export default function PersonalityOpponentPicker({
                 <p className="text-[11px] text-slate-500 -mt-2">{copy.tweakHint}</p>
 
                 <div className="space-y-1">
-                  <div className="flex justify-between text-xs">
+                  <div className="flex justify-between text-xs gap-2">
                     <Label className="text-slate-300">{copy.aggression}</Label>
-                    <span className="text-cyan-300 tabular-nums">
+                    <span className="text-cyan-300 tabular-nums shrink-0">
                       {resolved.aggression}
                     </span>
                   </div>
@@ -398,9 +615,11 @@ export default function PersonalityOpponentPicker({
                 </div>
 
                 <div className="space-y-1">
-                  <div className="flex justify-between text-xs">
+                  <div className="flex justify-between text-xs gap-2">
                     <Label className="text-slate-300">{copy.risk}</Label>
-                    <span className="text-cyan-300 tabular-nums">{resolved.risk}</span>
+                    <span className="text-cyan-300 tabular-nums shrink-0">
+                      {resolved.risk}
+                    </span>
                   </div>
                   <Slider
                     min={0}
@@ -416,9 +635,9 @@ export default function PersonalityOpponentPicker({
                 </div>
 
                 <div className="space-y-1">
-                  <div className="flex justify-between text-xs">
+                  <div className="flex justify-between text-xs gap-2">
                     <Label className="text-slate-300">{copy.positional}</Label>
-                    <span className="text-cyan-300 tabular-nums">
+                    <span className="text-cyan-300 tabular-nums shrink-0">
                       {resolved.positional}
                     </span>
                   </div>
@@ -436,7 +655,6 @@ export default function PersonalityOpponentPicker({
                   <p className="text-[10px] text-slate-500">{copy.positionalHint}</p>
                 </div>
               </div>
-
             </CardContent>
             <div className="sticky bottom-0 z-10 shrink-0 border-t border-slate-800 bg-slate-900/95 px-4 py-3 backdrop-blur-sm">
               <Button
