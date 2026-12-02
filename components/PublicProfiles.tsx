@@ -23,6 +23,7 @@ import {
   Users,
   User,
   CopyMinus,
+  MessageCircle,
 } from "lucide-react";
 import {
   getFilteredProfiles,
@@ -518,9 +519,17 @@ export default function PublicProfiles() {
                       size="sm"
                       onClick={() => handlePlayAgainst(profile)}
                       className="bg-blue-600 hover:bg-blue-500 h-8 w-8 px-0"
-                      title={t.engineConfig.playAgainstProfile}
+                      title={t.profile.playAgainst}
                     >
                       <Play className="h-3.5 w-3.5" />
+                    </Button>
+                    <Button
+                      size="sm"
+                      onClick={() => router.push(`/coach/${profile.id}`)}
+                      className="bg-cyan-700 hover:bg-cyan-600 h-8 w-8 px-0"
+                      title={t.profileDetails.coach}
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
                     </Button>
                     <Button
                       size="sm"

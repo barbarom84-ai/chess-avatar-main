@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   Atom,
   Crown,
   Flame,
   Landmark,
+  MessageCircle,
   Play,
   RotateCcw,
   Search,
@@ -207,6 +209,7 @@ export default function PersonalityOpponentPicker({
   onPlay: (href: string) => void;
 }) {
   const { lang, t } = useLanguage();
+  const router = useRouter();
   const copy = t.play.personalities;
   const cardLabels = useMemo(() => getAvatarCardLabels(t), [t]);
   const [kindFilter, setKindFilter] = useState<PersonalityKind | "all">("all");
@@ -311,20 +314,13 @@ export default function PersonalityOpponentPicker({
           className="w-full"
           onClick={() => handleSelect(p.id)}
           footer={
-            <div className="flex items-center justify-center gap-1" data-card-action>
+            <div className="flex items-center justify-center gap-0.5" data-card-action>
               <Button
                 type="button"
                 size="sm"
-                variant={selectedCard ? "secondary" : "ghost"}
-                className="h-8 px-2 text-xs"
-                onClick={() => handleSelect(p.id)}
-              >
-                {copy.selectCard}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                className="h-8 px-2 bg-cyan-600 hover:bg-cyan-500 text-white"
+                className="bg-blue-600 hover:bg-blue-500 h-8 w-8 px-0"
+                title={copy.startGame}
+                aria-label={copy.startGame}
                 onClick={() =>
                   onPlay(
                     personalityPlayHref(
@@ -336,7 +332,16 @@ export default function PersonalityOpponentPicker({
                 }
               >
                 <Play className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">{copy.startGame}</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                className="bg-cyan-700 hover:bg-cyan-600 h-8 w-8 px-0"
+                title={copy.chatWithBot}
+                aria-label={copy.chatWithBot}
+                onClick={() => router.push(`/coach/${encodeURIComponent(p.id)}`)}
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
               </Button>
             </div>
           }
@@ -429,11 +434,18 @@ export default function PersonalityOpponentPicker({
                 const name = personalityDisplayName(p, lang);
                 const era = personalityEra(p, lang);
                 return (
-                  <button
+                  <div
                     key={p.id}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     onClick={() => handleSelect(p.id)}
-                    className={`w-full text-left rounded-xl border bg-slate-900/80 p-3 transition-all hover:border-cyan-500/50 ${
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        handleSelect(p.id);
+                      }
+                    }}
+                    className={`w-full text-left rounded-xl border bg-slate-900/80 p-3 transition-all hover:border-cyan-500/50 cursor-pointer ${
                       selectedCard
                         ? `ring-2 ${accent.ring} ${accent.border} ${accent.bg}`
                         : "border-slate-700/80"
@@ -473,7 +485,7 @@ export default function PersonalityOpponentPicker({
                               {p.years ? ` · ${p.years}` : ""}
                             </p>
                           </div>
-                          <div className="flex flex-wrap gap-1 shrink-0">
+                          <div className="flex flex-wrap items-center gap-1 shrink-0">
                             <Badge
                               variant="outline"
                               className={`text-[10px] h-5 px-1.5 ${accent.border} ${accent.text}`}
@@ -486,6 +498,40 @@ export default function PersonalityOpponentPicker({
                             >
                               {p.elo} Elo
                             </Badge>
+                            <Button
+                              type="button"
+                              size="sm"
+                              className="bg-blue-600 hover:bg-blue-500 h-7 w-7 px-0"
+                              title={copy.startGame}
+                              aria-label={copy.startGame}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onPlay(
+                                  personalityPlayHref(
+                                    p.id,
+                                    selected?.id === p.id ? overrides : {},
+                                    p
+                                  )
+                                );
+                              }}
+                            >
+                              <Play className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              className="bg-cyan-700 hover:bg-cyan-600 h-7 w-7 px-0"
+                              title={copy.chatWithBot}
+                              aria-label={copy.chatWithBot}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                router.push(
+                                  `/coach/${encodeURIComponent(p.id)}`
+                                );
+                              }}
+                            >
+                              <MessageCircle className="h-3.5 w-3.5" />
+                            </Button>
                           </div>
                         </div>
                         <LabeledMiniBars
@@ -495,7 +541,7 @@ export default function PersonalityOpponentPicker({
                         />
                       </div>
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -657,14 +703,28 @@ export default function PersonalityOpponentPicker({
               </div>
             </CardContent>
             <div className="sticky bottom-0 z-10 shrink-0 border-t border-slate-800 bg-slate-900/95 px-4 py-3 backdrop-blur-sm">
-              <Button
-                type="button"
-                className="w-full bg-cyan-600 hover:bg-cyan-500 text-white"
-                onClick={() => onPlay(startHref)}
-              >
-                <Play className="h-4 w-4" />
-                {copy.startGame}
-              </Button>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  className="flex-1 bg-blue-600 hover:bg-blue-500 text-white"
+                  onClick={() => onPlay(startHref)}
+                >
+                  <Play className="h-4 w-4" />
+                  {copy.startGame}
+                </Button>
+                <Button
+                  type="button"
+                  className="bg-cyan-700 hover:bg-cyan-600 text-white px-3"
+                  title={copy.chatWithBot}
+                  aria-label={copy.chatWithBot}
+                  onClick={() =>
+                    router.push(`/coach/${encodeURIComponent(selected.id)}`)
+                  }
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  <span className="hidden sm:inline">{copy.chatWithBot}</span>
+                </Button>
+              </div>
             </div>
           </Card>
         )}
