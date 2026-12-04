@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceSupabase } from "@/lib/supabase-service";
 import { getAuthedUserFromRequest } from "@/lib/supabase-auth-request";
-import { isSuperUserServer } from "@/lib/is-super-user-server";
+import { isAppAdmin } from "@/lib/admin-access";
 import { DEFAULT_SITE_CONFIG, parseSiteConfig, type SiteConfig } from "@/lib/site-config";
 
 export const runtime = "nodejs";
@@ -27,7 +27,7 @@ async function requireSuper(request: NextRequest) {
     return { error: NextResponse.json({ error: "Supabase not configured" }, { status: 503 }) };
   }
 
-  if (!(await isSuperUserServer(admin, user.id))) {
+  if (!(await isAppAdmin(admin, user.id))) {
     return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
   }
 

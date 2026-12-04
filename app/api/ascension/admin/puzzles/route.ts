@@ -2,11 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServiceSupabase } from "@/lib/supabase-service";
 import { getAuthedUserFromRequest } from "@/lib/supabase-auth-request";
-import { isSuperUserServer } from "@/lib/is-super-user-server";
+import { isAppAdmin } from "@/lib/admin-access";
 import { FantasyChessEngine } from "@/lib/ascension/fantasy-chess/engine";
 import type { FantasyRuleSet } from "@/lib/ascension/fantasy-chess/types";
 import { validateStandardPuzzleLine } from "@/lib/ascension/puzzle-validation";
 import { normalizeTrackSlug } from "@/lib/ascension/campaign-tracks";
+import { rateLimitOrResponse } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
@@ -27,6 +28,8 @@ async function unpublishOtherLevels(
 }
 
 export async function POST(request: NextRequest) {
+  const rateLimited = await rateLimitOrResponse(request, { windowMs: 60_000, max: 30 });
+  if (rateLimited) return rateLimited;
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
@@ -45,7 +48,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Supabase not configured" }, { status: 503 });
   }
 
-  if (!(await isSuperUserServer(admin, user.id))) {
+  if (!(await isAppAdmin(admin, user.id))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -167,6 +170,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
+  const rateLimited = await rateLimitOrResponse(request, { windowMs: 60_000, max: 60 });
+  if (rateLimited) return rateLimited;
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
@@ -185,7 +190,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Supabase not configured" }, { status: 503 });
   }
 
-  if (!(await isSuperUserServer(admin, user.id))) {
+  if (!(await isAppAdmin(admin, user.id))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -223,6 +228,8 @@ async function deletePuzzlesByIds(
 }
 
 export async function DELETE(request: NextRequest) {
+  const rateLimited = await rateLimitOrResponse(request, { windowMs: 60_000, max: 30 });
+  if (rateLimited) return rateLimited;
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
@@ -241,7 +248,7 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: "Supabase not configured" }, { status: 503 });
   }
 
-  if (!(await isSuperUserServer(admin, user.id))) {
+  if (!(await isAppAdmin(admin, user.id))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

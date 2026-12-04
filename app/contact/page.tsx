@@ -13,6 +13,7 @@ export default function ContactPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
+  const [website, setWebsite] = useState("");
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -23,7 +24,7 @@ export default function ContactPage() {
       const res = await fetch("/api/contact", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, message }),
+        body: JSON.stringify({ name, email, message, website }),
       });
 
       if (!res.ok) throw new Error();
@@ -59,6 +60,16 @@ export default function ContactPage() {
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSubmit} className="space-y-4">
+              <input
+                type="text"
+                name="website"
+                value={website}
+                onChange={(e) => setWebsite(e.target.value)}
+                tabIndex={-1}
+                autoComplete="off"
+                aria-hidden="true"
+                className="hidden"
+              />
               <div className="space-y-2">
                 <label className="text-sm font-medium text-slate-300">{t.contact.nameLabel}</label>
                 <Input
@@ -66,6 +77,7 @@ export default function ContactPage() {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   required
+                  maxLength={120}
                   className="bg-slate-950 border-slate-700 text-slate-100"
                   placeholder={t.contact.namePlaceholder}
                 />
@@ -78,6 +90,7 @@ export default function ContactPage() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required
+                  maxLength={254}
                   className="bg-slate-950 border-slate-700 text-slate-100"
                   placeholder={t.contact.emailPlaceholder}
                 />
@@ -89,6 +102,7 @@ export default function ContactPage() {
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
                   required
+                  maxLength={5000}
                   rows={5}
                   className="w-full rounded-md bg-slate-950 border border-slate-700 text-slate-100 p-3 text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500"
                   placeholder={t.contact.messagePlaceholder}

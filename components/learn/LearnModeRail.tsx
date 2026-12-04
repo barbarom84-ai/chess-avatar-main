@@ -1,7 +1,7 @@
 "use client";
 
-import { pickLocalized } from "@/lib/opening-lessons";
-import type { HistoricalGame, MoveChallenge, OpeningVariant } from "@/lib/opening-lessons";
+import { pickLocalized } from "@/lib/opening-lessons-types";
+import type { HistoricalGame, MoveChallenge, OpeningVariant } from "@/lib/opening-lessons-types";
 
 export type LearnMode = "study" | "model" | "variants" | "challenges" | "history";
 

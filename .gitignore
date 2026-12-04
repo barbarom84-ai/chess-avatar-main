@@ -72,3 +72,7 @@ next-env.d.ts
 
 # script outputs
 /tmp/
+
+# Python bytecode (engine pack builds)
+__pycache__/
+*.pyc

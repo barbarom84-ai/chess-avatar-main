@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { rateLimit } from "@/lib/rate-limit";
 import { getAuthedUserFromRequest } from "@/lib/supabase-auth-request";
 import { createServiceSupabase } from "@/lib/supabase-service";
+import { z } from "zod";
+import { parseJsonBody } from "@/lib/api-validation";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
@@ -10,12 +12,21 @@ const MAX_EVENTS = 20;
 const MAX_NAME_LEN = 64;
 const MAX_PATH_LEN = 256;
 
-type IncomingEvent = {
-  event_name?: string;
-  path?: string | null;
-  session_id?: string;
-  props?: Record<string, unknown>;
-};
+const activityBodySchema = z.object({
+  events: z
+    .array(
+      z.object({
+        event_name: z.string().min(1),
+        path: z.string().nullish(),
+        session_id: z.string().optional(),
+        props: z.record(z.unknown()).optional(),
+      })
+    )
+    .min(1)
+    .max(MAX_EVENTS),
+});
+
+type IncomingEvent = z.infer<typeof activityBodySchema>["events"][number];
 
 function jsonError(message: string, status: number) {
   return NextResponse.json({ error: message }, { status });
@@ -48,20 +59,11 @@ export async function POST(request: NextRequest) {
   const sb = createServiceSupabase();
   if (!sb) return jsonError("Server misconfigured", 503);
 
-  let body: { events?: IncomingEvent[] };
-  try {
-    body = (await request.json()) as { events?: IncomingEvent[] };
-  } catch {
-    return jsonError("Invalid JSON", 400);
+  const parsed = await parseJsonBody(request, activityBodySchema, { maxBytes: 32_000 });
+  if (!parsed.ok) {
+    return jsonError(`events required (1-${MAX_EVENTS})`, parsed.status);
   }
-
-  const events = body.events;
-  if (!Array.isArray(events) || events.length === 0) {
-    return jsonError("events required", 400);
-  }
-  if (events.length > MAX_EVENTS) {
-    return jsonError(`Max ${MAX_EVENTS} events per request`, 400);
-  }
+  const events: IncomingEvent[] = parsed.data.events;
 
   const rows: {
     user_id: string;
@@ -84,6 +86,9 @@ export async function POST(request: NextRequest) {
   }
 
   const { error } = await sb.from("activity_events").insert(rows);
-  if (error) return jsonError(error.message ?? "Insert failed", 500);
+  if (error) {
+    console.error("activity_events insert error:", error);
+    return jsonError("Insert failed", 500);
+  }
   return NextResponse.json({ ok: true, count: rows.length });
 }

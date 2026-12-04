@@ -73,13 +73,12 @@ Ouvrez [http://localhost:3000](http://localhost:3000) pour commencer !
 
 ## 📖 Documentation Complète
 
-- 📘 [**STOCKFISH_INTEGRATION.md**](./STOCKFISH_INTEGRATION.md) - Intégration du moteur de jeu
-- ⚙️ [**CONFIGURATION_PERSONNALISEE.md**](./CONFIGURATION_PERSONNALISEE.md) - Personnalisation des paramètres
-- 📊 [**GRAPHIQUES_PERFORMANCE.md**](./GRAPHIQUES_PERFORMANCE.md) - Visualisation des données
-- ☁️ [**SUPABASE_CLOUD.md**](./SUPABASE_CLOUD.md) - Sauvegarde cloud et authentification
-- 🛠️ [**SUPABASE_SETUP.md**](./SUPABASE_SETUP.md) - Configuration technique Supabase
-- 🆕 [**NOUVELLES_FONCTIONNALITES.md**](./NOUVELLES_FONCTIONNALITES.md) - Historique des versions
-- 📋 [**spec.md**](./spec.md) - Spécifications techniques
+Index complet : [**docs/README.md**](./docs/README.md).
+
+- ☁️ [**SUPABASE_CLOUD.md**](./docs/SUPABASE_CLOUD.md) - Sauvegarde cloud et authentification
+- 🛠️ [**SUPABASE_SETUP.md**](./docs/SUPABASE_SETUP.md) - Configuration technique Supabase
+- 🚀 [**DEPLOIEMENT_GUIDE.md**](./docs/DEPLOIEMENT_GUIDE.md) - Déploiement Vercel
+- 📋 [**spec.md**](./docs/spec.md) - Spécifications techniques (historique)
 
 ## 🎯 Guide d'Utilisation
 

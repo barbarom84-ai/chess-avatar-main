@@ -1,5 +1,6 @@
 import { isValidChessUsername } from "@/lib/chess-username";
 import { mapWithConcurrency } from "@/lib/fetch-concurrency";
+import { fetchWithTimeout, isChessComApiUrl } from "@/lib/external-fetch";
 
 const ARCHIVE_FETCH_CONCURRENCY = 4;
 const DEFAULT_MAX_MONTHS = 24;
@@ -51,7 +52,7 @@ export async function fetchChessComCampaignGames(
   const maxGames = clampMaxGames(opts?.maxGames);
   const encoded = encodeURIComponent(username);
 
-  const archivesRes = await fetch(
+  const archivesRes = await fetchWithTimeout(
     `https://api.chess.com/pub/player/${encoded}/games/archives`,
     { cache: "no-store" }
   );
@@ -61,7 +62,7 @@ export async function fetchChessComCampaignGames(
   const archiveUrls: string[] = Array.isArray(
     (archivesData as { archives?: unknown })?.archives
   )
-    ? (archivesData as { archives: string[] }).archives
+    ? (archivesData as { archives: unknown[] }).archives.filter(isChessComApiUrl)
     : [];
 
   if (archiveUrls.length === 0) return [];
@@ -72,7 +73,7 @@ export async function fetchChessComCampaignGames(
     ARCHIVE_FETCH_CONCURRENCY,
     async (archiveUrl) => {
       try {
-        const monthlyRes = await fetch(archiveUrl, { cache: "no-store" });
+        const monthlyRes = await fetchWithTimeout(archiveUrl, { cache: "no-store" });
         if (!monthlyRes.ok) return [] as ChessComArchiveGame[];
         const monthlyData: unknown = await monthlyRes.json().catch(() => null);
         if (

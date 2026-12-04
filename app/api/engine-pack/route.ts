@@ -2,11 +2,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { promises as fs } from "fs";
 import path from "path";
 import JSZip from "jszip";
+import { rateLimit } from "@/lib/rate-limit";
+import { getAuthedUserFromRequest } from "@/lib/supabase-auth-request";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const PUBLIC_DIR = path.join(process.cwd(), "public");
+const MAX_PROFILE_BYTES = 512_000;
+const MAX_AVATAR_BYTES = 8_000_000;
 
 function sanitizeName(raw: unknown, fallback = "ChessAvatar"): string {
   if (typeof raw !== "string") return fallback;
@@ -17,12 +21,37 @@ function sanitizeName(raw: unknown, fallback = "ChessAvatar"): string {
   return cleaned || fallback;
 }
 
-function avatarUrlFromProfile(profile: Record<string, unknown>): string | null {
+/** Avatar images may only come from our Supabase storage or our own origin (no SSRF). */
+function allowedAvatarHosts(req: NextRequest): Set<string> {
+  const hosts = new Set<string>();
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (supabaseUrl) {
+    try {
+      hosts.add(new URL(supabaseUrl).host);
+    } catch {
+      /* ignore malformed env */
+    }
+  }
+  hosts.add(new URL(req.url).host);
+  return hosts;
+}
+
+function avatarUrlFromProfile(
+  profile: Record<string, unknown>,
+  allowedHosts: Set<string>
+): string | null {
   const candidates = [profile.avatarUrl, profile.avatar_url, profile.portraitUrl];
   for (const c of candidates) {
-    if (typeof c === "string" && /^https?:\/\//i.test(c.trim())) {
-      return c.trim();
+    if (typeof c !== "string") continue;
+    let url: URL;
+    try {
+      url = new URL(c.trim());
+    } catch {
+      continue;
     }
+    if (url.protocol !== "https:" && url.protocol !== "http:") continue;
+    if (!allowedHosts.has(url.host)) continue;
+    return url.toString();
   }
   return null;
 }
@@ -46,18 +75,38 @@ async function fetchAvatarBytes(
   try {
     const res = await fetch(url, {
       headers: { Accept: "image/*" },
+      redirect: "manual",
       signal: AbortSignal.timeout(12_000),
     });
     if (!res.ok) return null;
+    const contentType = res.headers.get("content-type");
+    if (contentType && !contentType.toLowerCase().startsWith("image/")) return null;
+    const declared = Number(res.headers.get("content-length") ?? 0);
+    if (declared > MAX_AVATAR_BYTES) return null;
     const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length < 32 || buf.length > 8_000_000) return null;
-    return {
-      bytes: buf,
-      ext: guessImageExt(url, res.headers.get("content-type")),
-    };
+    if (buf.length < 32 || buf.length > MAX_AVATAR_BYTES) return null;
+    return { bytes: buf, ext: guessImageExt(url, contentType) };
   } catch {
     return null;
   }
+}
+
+let engineBinaries: Promise<{ exe: Buffer; setup: Buffer }> | null = null;
+
+/** The executables never change between deploys: read them once per instance. */
+function loadEngineBinaries(): Promise<{ exe: Buffer; setup: Buffer }> {
+  if (!engineBinaries) {
+    engineBinaries = Promise.all([
+      fs.readFile(path.join(PUBLIC_DIR, "AvatarEngine.exe")),
+      fs.readFile(path.join(PUBLIC_DIR, "ChessAvatarSetup.exe")),
+    ])
+      .then(([exe, setup]) => ({ exe, setup }))
+      .catch((err) => {
+        engineBinaries = null;
+        throw err;
+      });
+  }
+  return engineBinaries;
 }
 
 function buildReadme(engineName: string, profileFileName: string): string {
@@ -127,14 +176,38 @@ Pour plus d'infos : https://chessavatar.net/guide
 }
 
 export async function POST(req: NextRequest) {
-  try {
-    const profile = await req.json();
+  const limited = await rateLimit(req, { windowMs: 60_000, max: 5 });
+  if (!limited.ok) {
+    return NextResponse.json(
+      { error: "RATE_LIMITED" },
+      { status: 429, headers: { "Retry-After": String(limited.retryAfterSec) } }
+    );
+  }
 
-    if (!profile || typeof profile !== "object") {
-      return NextResponse.json(
-        { error: "INVALID_PROFILE" },
-        { status: 400 }
-      );
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!supabaseUrl || !anonKey) {
+    return NextResponse.json({ error: "SUPABASE_NOT_CONFIGURED" }, { status: 503 });
+  }
+  const user = await getAuthedUserFromRequest(req, supabaseUrl, anonKey);
+  if (!user) {
+    return NextResponse.json({ error: "NOT_AUTHENTICATED" }, { status: 401 });
+  }
+
+  try {
+    const rawBody = await req.text();
+    if (rawBody.length > MAX_PROFILE_BYTES) {
+      return NextResponse.json({ error: "PROFILE_TOO_LARGE" }, { status: 413 });
+    }
+    let profile: unknown;
+    try {
+      profile = JSON.parse(rawBody);
+    } catch {
+      return NextResponse.json({ error: "INVALID_PROFILE" }, { status: 400 });
+    }
+
+    if (!profile || typeof profile !== "object" || Array.isArray(profile)) {
+      return NextResponse.json({ error: "INVALID_PROFILE" }, { status: 400 });
     }
 
     const profileObj = profile as Record<string, unknown>;
@@ -144,25 +217,20 @@ export async function POST(req: NextRequest) {
     const engineName = `${safeName}_Avatar`;
     const zipName = `ChessAvatar_${safeName}_Pack.zip`;
 
-    const exePath = path.join(PUBLIC_DIR, "AvatarEngine.exe");
-    const setupPath = path.join(PUBLIC_DIR, "ChessAvatarSetup.exe");
+    const { exe, setup } = await loadEngineBinaries();
 
-    const [exeBuf, setupBuf] = await Promise.all([
-      fs.readFile(exePath),
-      fs.readFile(setupPath),
-    ]);
-
+    // PyInstaller executables are already compressed: STORE avoids burning CPU on DEFLATE.
     const zip = new JSZip();
-    zip.file("ChessAvatarSetup.exe", setupBuf, { binary: true });
-    zip.file("AvatarEngine.exe", exeBuf, { binary: true });
+    zip.file("ChessAvatarSetup.exe", setup, { binary: true, compression: "STORE" });
+    zip.file("AvatarEngine.exe", exe, { binary: true, compression: "STORE" });
     zip.file(profileFileName, JSON.stringify(profile, null, 2));
     zip.file("README.txt", buildReadme(engineName, profileFileName));
 
-    const avatarUrl = avatarUrlFromProfile(profileObj);
+    const avatarUrl = avatarUrlFromProfile(profileObj, allowedAvatarHosts(req));
     if (avatarUrl) {
       const img = await fetchAvatarBytes(avatarUrl);
       if (img) {
-        zip.file(`avatar.${img.ext}`, img.bytes, { binary: true });
+        zip.file(`avatar.${img.ext}`, img.bytes, { binary: true, compression: "STORE" });
       }
     }
 
@@ -183,23 +251,10 @@ export async function POST(req: NextRequest) {
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown error";
-    if (
-      err instanceof Error &&
-      (err as NodeJS.ErrnoException).code === "ENOENT"
-    ) {
-      return NextResponse.json(
-        {
-          error: "ENGINE_NOT_BUILT",
-          detail:
-            "AvatarEngine.exe or ChessAvatarSetup.exe is missing in /public. Run `npm run build:engine-pack` first.",
-        },
-        { status: 500 }
-      );
-    }
     console.error("[engine-pack] error:", message);
-    return NextResponse.json(
-      { error: "PACK_GENERATION_FAILED", detail: message },
-      { status: 500 }
-    );
+    if (err instanceof Error && (err as NodeJS.ErrnoException).code === "ENOENT") {
+      return NextResponse.json({ error: "ENGINE_NOT_BUILT" }, { status: 500 });
+    }
+    return NextResponse.json({ error: "PACK_GENERATION_FAILED" }, { status: 500 });
   }
 }

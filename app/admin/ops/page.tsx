@@ -261,7 +261,7 @@ export default function AdminOpsPage() {
             Ops — temps réel
           </h1>
           <p className="text-slate-400 mt-2">
-            Présence, PvP live, événements produit (voir MONITORING.md dans le repo).
+            Présence, PvP live, événements produit (voir docs/MONITORING.md dans le repo).
           </p>
           {error && <p className="text-red-400 text-sm mt-2">{error}</p>}
         </div>

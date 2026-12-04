@@ -12,6 +12,12 @@ import {
   localizeSan,
 } from "@/lib/localized-san";
 import { pieceInventoryFromFen } from "@/lib/review-coach-context";
+import {
+  type CoachQuotaReservation,
+  readCoachUsage,
+  refundCoachQuota,
+  reserveCoachQuota,
+} from "@/lib/coach-quota";
 
 export const runtime = "nodejs";
 
@@ -47,6 +53,7 @@ type ExplainErrorCode =
   | "OPENAI_KEY_MISSING"
   | "SUPABASE_NOT_CONFIGURED"
   | "QUOTA_EXCEEDED"
+  | "QUOTA_UNAVAILABLE"
   | "OPENAI_ERROR"
   | "RATE_LIMITED";
 
@@ -153,7 +160,7 @@ function buildPrompt(req: ExplainRequest): { system: string; user: string } {
 }
 
 export async function POST(req: NextRequest) {
-  const limited = rateLimit(req, { windowMs: 60_000, max: 20 });
+  const limited = await rateLimit(req, { windowMs: 60_000, max: 20 });
   if (!limited.ok) {
     return NextResponse.json(
       { error: "RATE_LIMITED" satisfies ExplainErrorCode },
@@ -274,19 +281,29 @@ export async function POST(req: NextRequest) {
   // 6) Quota check for non-premium users (only counts a *new position*,
   // not a language switch of a move already explained today).
   const billable = !hasSiblingLanguage;
+  let reservation: CoachQuotaReservation | null = null;
   if (!isPremium && billable) {
-    const usage = await getUsageCount(adminClient, user.id);
-    if (usage.tableMissing) {
+    try {
+      reservation = await reserveCoachQuota(adminClient, user.id, FREE_DAILY_QUOTA);
+    } catch {
+      return errorResponse("QUOTA_UNAVAILABLE", 503);
+    }
+    if (reservation.kind === "unavailable") {
       dbWarning = "coach_usage_missing";
     }
-    if (usage.count >= FREE_DAILY_QUOTA) {
+    if (reservation.kind === "exceeded") {
       return errorResponse("QUOTA_EXCEEDED", 429, {
-        used: Math.min(usage.count, FREE_DAILY_QUOTA),
+        used: Math.min(reservation.count, FREE_DAILY_QUOTA),
         limit: FREE_DAILY_QUOTA,
         remaining: 0,
       });
     }
   }
+  const refundReservation = async () => {
+    if (reservation?.kind === "reserved") {
+      await refundCoachQuota(adminClient, user.id, reservation.day);
+    }
+  };
 
   // 7) Call OpenAI.
   const { system, user: userPrompt } = buildPrompt(explainReq);
@@ -306,6 +323,7 @@ export async function POST(req: NextRequest) {
     });
     const choice = completion.choices?.[0]?.message?.content;
     if (typeof choice !== "string" || choice.trim().length === 0) {
+      await refundReservation();
       return errorResponse("OPENAI_ERROR", 502, { detail: "EMPTY_COMPLETION" });
     }
     explanation = polish(choice.trim());
@@ -315,6 +333,7 @@ export async function POST(req: NextRequest) {
     const detail =
       err instanceof Error ? `${err.name}: ${err.message}`.slice(0, 200) : "UNKNOWN";
     console.error("OpenAI error:", err);
+    await refundReservation();
     return errorResponse("OPENAI_ERROR", 502, { detail });
   }
 
@@ -342,13 +361,10 @@ export async function POST(req: NextRequest) {
   let remaining: number | null = null;
   if (!isPremium) {
     if (billable) {
-      const result = await incrementUsage(adminClient, user.id);
-      if (result.tableMissing) {
-        dbWarning = "coach_usage_missing";
-        remaining = null;
-      } else {
-        remaining = Math.max(0, FREE_DAILY_QUOTA - result.count);
-      }
+      remaining =
+        reservation?.kind === "reserved"
+          ? Math.max(0, FREE_DAILY_QUOTA - reservation.count)
+          : null;
     } else {
       remaining = await getRemainingQuota(adminClient, user.id);
     }
@@ -374,11 +390,6 @@ export async function POST(req: NextRequest) {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AdminClient = SupabaseClient<any, any, any>;
 
-interface UsageReadResult {
-  count: number;
-  tableMissing: boolean;
-}
-
 async function readCachedExplanation(
   client: AdminClient,
   cacheKey: string,
@@ -402,75 +413,8 @@ async function readCachedExplanation(
   };
 }
 
-async function getUsageCount(
-  client: AdminClient,
-  userId: string,
-): Promise<UsageReadResult> {
-  const today = new Date().toISOString().slice(0, 10);
-  const { data, error } = await client
-    .from("coach_usage")
-    .select("count")
-    .eq("user_id", userId)
-    .eq("day", today)
-    .maybeSingle();
-  if (error) {
-    if (error.code === PG_UNDEFINED_TABLE) {
-      return { count: 0, tableMissing: true };
-    }
-    console.error("coach_usage select error:", error);
-    return { count: 0, tableMissing: false };
-  }
-  const row = data as { count?: number } | null;
-  return {
-    count: typeof row?.count === "number" ? row.count : 0,
-    tableMissing: false,
-  };
-}
-
-async function getRemainingQuota(
-  client: AdminClient,
-  userId: string,
-): Promise<number> {
-  const usage = await getUsageCount(client, userId);
+async function getRemainingQuota(client: AdminClient, userId: string): Promise<number> {
+  const usage = await readCoachUsage(client, userId);
   if (usage.tableMissing) return FREE_DAILY_QUOTA; // optimistic when DB unavailable
   return Math.max(0, FREE_DAILY_QUOTA - usage.count);
-}
-
-interface UsageWriteResult {
-  /** New count after increment (0 when tableMissing). */
-  count: number;
-  tableMissing: boolean;
-}
-
-async function incrementUsage(
-  client: AdminClient,
-  userId: string,
-): Promise<UsageWriteResult> {
-  const today = new Date().toISOString().slice(0, 10);
-  const current = await getUsageCount(client, userId);
-  if (current.tableMissing) return { count: 0, tableMissing: true };
-  if (current.count >= FREE_DAILY_QUOTA) {
-    return { count: current.count, tableMissing: false };
-  }
-  const next = current.count + 1;
-  // Upsert on (user_id, day) — atomic enough for a per-user quota; race
-  // conditions can at worst over/under-count by 1, which is acceptable.
-  const { error } = await client
-    .from("coach_usage")
-    .upsert(
-      {
-        user_id: userId,
-        day: today,
-        count: next,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "user_id,day" },
-    );
-  if (error) {
-    if (error.code === PG_UNDEFINED_TABLE) {
-      return { count: next, tableMissing: true };
-    }
-    console.error("coach_usage upsert error:", error);
-  }
-  return { count: next, tableMissing: false };
 }

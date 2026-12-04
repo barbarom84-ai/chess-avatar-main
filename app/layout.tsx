@@ -7,7 +7,10 @@ import NavContentOffset from "@/components/navigation/NavContentOffset";
 import SiteMaintenanceOverlay from "@/components/SiteMaintenanceOverlay";
 import { ChessboardSettingsProvider } from "@/contexts/ChessboardSettingsContext";
 import { SiteConfigProvider } from "@/contexts/SiteConfigContext";
+import { cookies } from "next/headers";
 import { LanguageProvider } from "@/lib/language-context";
+import { loadLocale } from "@/lib/i18n";
+import { LANG_COOKIE, parseLangCookie } from "@/lib/i18n/lang-cookie";
 import { SiteNotificationsProvider } from "@/contexts/SiteNotificationsContext";
 import { Toaster } from "sonner";
 import MonitoringProviders from "@/components/MonitoringProviders";
@@ -29,21 +32,15 @@ export const metadata: Metadata = {
     template: "%s | Chess Avatar",
   },
   description: "Analyze your chess games and create custom AI bots based on your playing style",
-  icons: {
-    icon: [
-      { url: "/knight-logo.png", type: "image/png" },
-    ],
-    apple: [
-      { url: "/knight-logo.png" },
-    ],
-  },
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: ReactNode;
 }>) {
+  const lang = parseLangCookie((await cookies()).get(LANG_COOKIE)?.value);
+  const initialT = await loadLocale(lang);
   const BUILD_ID =
     process.env.NEXT_PUBLIC_BUILD_ID ??
     process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ??
@@ -51,11 +48,11 @@ export default function RootLayout({
     "dev";
 
   return (
-    <html lang="en" className="dark" suppressHydrationWarning data-build={BUILD_ID}>
+    <html lang={lang} className="dark" suppressHydrationWarning data-build={BUILD_ID}>
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
-        <LanguageProvider>
+        <LanguageProvider initialLang={lang} initialT={initialT}>
           <SiteConfigProvider>
             <ChessboardSettingsProvider>
               <SiteNotificationsProvider>

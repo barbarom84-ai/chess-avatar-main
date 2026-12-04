@@ -172,7 +172,7 @@ export const en = {
       exportJson: "Export as JSON",
       createdOn: "Created on",
       databaseNotConfigured: "Database Not Configured",
-      databaseWarning: "Saving requires Supabase configuration. See SUPABASE_SETUP.md for instructions.",
+      databaseWarning: "Saving requires Supabase configuration. See docs/SUPABASE_SETUP.md for instructions.",
       signInPrompt: "Sign in to save your profiles and access them from any device",
       profileUpdated: "Profile updated"
     },
@@ -1463,7 +1463,7 @@ export const en = {
       createdOn: "Created on",
       createdBy: "by",
       needsSupabase: "The public library requires Supabase configuration.",
-      checkDocs: "Check SUPABASE_SETUP.md for instructions.",
+      checkDocs: "Check docs/SUPABASE_SETUP.md for instructions.",
       platformFilter: "Platform",
       platformAll: "All",
       platformLichess: "Lichess",
@@ -2708,7 +2708,7 @@ export const en = {
     // Avatar card
     personaCard: {
       playAgainst: "Play Against this Engine",
-      supabaseNotConfigured: "Supabase not configured. See SUPABASE_SETUP.md for instructions.",
+      supabaseNotConfigured: "Supabase not configured. See docs/SUPABASE_SETUP.md for instructions.",
       savedSuccess: "Profile saved to cloud successfully!",
       saveError: "Error saving. Check your connection and try again.",
       unknownSaveError: "Unknown error while saving",

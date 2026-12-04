@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import type { OpeningVariant } from "@/lib/opening-lessons";
-import { pickLocalized } from "@/lib/opening-lessons";
+import type { OpeningVariant } from "@/lib/opening-lessons-types";
+import { pickLocalized } from "@/lib/opening-lessons-types";
 import LessonChessboard from "./LessonChessboard";
 
 interface OpeningVariantSectionProps {

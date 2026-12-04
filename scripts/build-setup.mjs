@@ -4,13 +4,14 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const publicDir = path.join(root, "public");
+const desktopDir = path.join(root, "desktop");
 
 const args = [
   "--onefile",
   "--noconsole",
   "--clean",
   "--distpath",
-  ".",
+  publicDir,
   "--workpath",
   path.join(root, ".setup-build"),
   "--specpath",
@@ -26,11 +27,11 @@ const args = [
   `${path.join(publicDir, "chessavatar.ico")};.`,
   "--hidden-import",
   "PIL._tkinter_finder",
-  "ChessAvatarSetup.py",
+  path.join(desktopDir, "ChessAvatarSetup.py"),
 ];
 
 const r = spawnSync("pyinstaller", args, {
-  cwd: publicDir,
+  cwd: desktopDir,
   stdio: "inherit",
   shell: false,
 });

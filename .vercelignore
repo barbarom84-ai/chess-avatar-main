@@ -22,3 +22,11 @@ public/engine-native-manifest.json
 .env
 .env.*
 !.env.example
+
+# Not needed by the Next.js build
+desktop
+docs
+e2e
+test-results
+playwright-report
+__pycache__

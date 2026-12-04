@@ -1,8 +1,8 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { pickLocalized } from "@/lib/opening-lessons";
-import type { HistoricalGame, MoveChallenge } from "@/lib/opening-lessons";
+import { pickLocalized } from "@/lib/opening-lessons-types";
+import type { HistoricalGame, MoveChallenge } from "@/lib/opening-lessons-types";
 
 export type PuzzleMode = "daily" | "random" | "catalog" | "community";
 

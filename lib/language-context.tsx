@@ -6,9 +6,11 @@ import {
   useState,
   useEffect,
   useCallback,
+  useMemo,
   type ReactNode,
 } from "react";
 import { loadLocale, type Language, type TranslationKey } from "./i18n";
+import { LANG_COOKIE, LANG_STORAGE_KEY } from "./i18n/lang-cookie";
 
 interface LanguageContextType {
   lang: Language;
@@ -23,15 +25,33 @@ const LanguageContext = createContext<LanguageContextType | undefined>(
 
 const DEFAULT_LANG: Language = "en";
 
-function readStoredLang(): Language {
-  if (typeof window === "undefined") return DEFAULT_LANG;
-  const saved = localStorage.getItem("chess-avatar-lang");
-  return saved === "fr" || saved === "en" ? saved : DEFAULT_LANG;
+function readStoredLang(fallback: Language): Language {
+  if (typeof window === "undefined") return fallback;
+  const saved = localStorage.getItem(LANG_STORAGE_KEY);
+  return saved === "fr" || saved === "en" ? saved : fallback;
 }
 
-export function LanguageProvider({ children }: { children: ReactNode }) {
-  const [lang, setLangState] = useState<Language>(DEFAULT_LANG);
-  const [t, setT] = useState<TranslationKey | null>(null);
+function persistLang(lang: Language) {
+  try {
+    localStorage.setItem(LANG_STORAGE_KEY, lang);
+  } catch {
+    /* private mode */
+  }
+  document.cookie = `${LANG_COOKIE}=${lang}; path=/; max-age=31536000; samesite=lax`;
+}
+
+export function LanguageProvider({
+  children,
+  initialLang = DEFAULT_LANG,
+  initialT = null,
+}: {
+  children: ReactNode;
+  /** Language resolved on the server (cookie), so the first render already has content. */
+  initialLang?: Language;
+  initialT?: TranslationKey | null;
+}) {
+  const [lang, setLangState] = useState<Language>(initialLang);
+  const [t, setT] = useState<TranslationKey | null>(initialT);
 
   const applyLocale = useCallback(async (nextLang: Language) => {
     const bundle = await loadLocale(nextLang);
@@ -40,26 +60,30 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    void applyLocale(readStoredLang());
-  }, [applyLocale]);
+    // localStorage stays the source of truth for users who chose a language before the cookie existed.
+    const stored = readStoredLang(initialLang);
+    persistLang(stored);
+    if (stored !== initialLang || !initialT) void applyLocale(stored);
+  }, [applyLocale, initialLang, initialT]);
 
-  const setLang = (newLang: Language) => {
-    localStorage.setItem("chess-avatar-lang", newLang);
-    void applyLocale(newLang);
-  };
+  const setLang = useCallback(
+    (newLang: Language) => {
+      persistLang(newLang);
+      void applyLocale(newLang);
+    },
+    [applyLocale]
+  );
 
-  if (!t) {
+  const value = useMemo<LanguageContextType | null>(
+    () => (t ? { lang, setLang, t, ready: true } : null),
+    [lang, setLang, t]
+  );
+
+  if (!value) {
     return (
       <div className="min-h-screen theme-gradient theme-text-primary" aria-busy="true" />
     );
   }
-
-  const value: LanguageContextType = {
-    lang,
-    setLang,
-    t,
-    ready: true,
-  };
 
   return (
     <LanguageContext.Provider value={value}>

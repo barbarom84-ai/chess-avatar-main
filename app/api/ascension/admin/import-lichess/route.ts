@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceSupabase } from "@/lib/supabase-service";
 import { getAuthedUserFromRequest } from "@/lib/supabase-auth-request";
-import { isSuperUserServer } from "@/lib/is-super-user-server";
+import { isAppAdmin } from "@/lib/admin-access";
 import { validateStandardPuzzleLine } from "@/lib/ascension/puzzle-validation";
 import {
   normalizeLichessPuzzlePayload,
@@ -17,6 +17,8 @@ import {
   type CampaignLevelSlot,
 } from "@/lib/ascension/lichess-import";
 import { normalizeTrackSlug } from "@/lib/ascension/campaign-tracks";
+import { rateLimitOrResponse } from "@/lib/rate-limit";
+import { fetchWithTimeout } from "@/lib/external-fetch";
 
 export const runtime = "nodejs";
 
@@ -80,7 +82,7 @@ type DetailResult =
 
 async function fetchLichessDetail(puzzleId: string): Promise<DetailResult> {
   try {
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       `https://lichess.org/api/puzzle/${encodeURIComponent(puzzleId)}`,
       { headers: lichessHeaders(), cache: "no-store" }
     );
@@ -102,6 +104,8 @@ function isValidPuzzle(p: NormalizedLichessPuzzle | null): p is NormalizedLiches
 }
 
 export async function POST(request: NextRequest) {
+  const limitedResponse = await rateLimitOrResponse(request, { windowMs: 60_000, max: 30 });
+  if (limitedResponse) return limitedResponse;
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
@@ -120,7 +124,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Supabase not configured" }, { status: 503 });
   }
 
-  if (!(await isSuperUserServer(admin, user.id))) {
+  if (!(await isAppAdmin(admin, user.id))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -159,7 +163,7 @@ export async function POST(request: NextRequest) {
 
   let batchRaw: unknown;
   try {
-    const batchRes = await fetch(lichessUrl.toString(), {
+    const batchRes = await fetchWithTimeout(lichessUrl.toString(), {
       headers: lichessHeaders(),
       cache: "no-store",
     });

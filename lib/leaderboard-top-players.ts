@@ -1,3 +1,4 @@
+import { fetchJsonSafe } from "@/lib/external-fetch";
 /**
  * Top joueurs Lichess / Chess.com (classements publics API).
  */
@@ -42,23 +43,22 @@ export async function fetchLichessTopPlayers(
   count = TOP_COUNT
 ): Promise<TopPlayerEntry[]> {
   try {
-    const res = await fetch(
-      `https://lichess.org/api/player/top/${count}/${perf}`
-    );
-    if (!res.ok) return FALLBACK_LICHESS_TOP.slice(0, count);
-    const data = (await res.json()) as {
+    const data = await fetchJsonSafe<{
       users?: {
-        username: string;
+        username?: unknown;
         title?: string;
         perfs?: Record<string, { rating?: number }>;
       }[];
-    };
-    const users = data.users ?? [];
-    return users.map((u) => ({
-      username: u.username,
-      title: u.title,
-      rating: u.perfs?.[perf]?.rating,
-    }));
+    }>(`https://lichess.org/api/player/top/${count}/${perf}`);
+    const users = Array.isArray(data?.users) ? data.users : [];
+    if (users.length === 0) return FALLBACK_LICHESS_TOP.slice(0, count);
+    return users
+      .filter((u): u is typeof u & { username: string } => typeof u?.username === "string")
+      .map((u) => ({
+        username: u.username,
+        title: u.title,
+        rating: u.perfs?.[perf]?.rating,
+      }));
   } catch {
     return FALLBACK_LICHESS_TOP.slice(0, count);
   }
@@ -68,13 +68,16 @@ export async function fetchChessComTopPlayers(
   count = TOP_COUNT
 ): Promise<TopPlayerEntry[]> {
   try {
-    const res = await fetch("https://api.chess.com/pub/leaderboards");
-    if (!res.ok) return FALLBACK_CHESSCOM_TOP.slice(0, count);
-    const data = (await res.json()) as {
-      live_blitz?: { username: string }[];
-    };
-    const rows = data.live_blitz ?? [];
-    return rows.slice(0, count).map((r) => ({ username: r.username }));
+    const data = await fetchJsonSafe<{ live_blitz?: { username?: unknown }[] }>(
+      "https://api.chess.com/pub/leaderboards"
+    );
+    const rows = Array.isArray(data?.live_blitz) ? data.live_blitz : [];
+    const players = rows
+      .map((r) => r?.username)
+      .filter((u): u is string => typeof u === "string")
+      .slice(0, count)
+      .map((username) => ({ username }));
+    return players.length ? players : FALLBACK_CHESSCOM_TOP.slice(0, count);
   } catch {
     return FALLBACK_CHESSCOM_TOP.slice(0, count);
   }

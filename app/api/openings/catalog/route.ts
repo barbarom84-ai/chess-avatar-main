@@ -10,7 +10,7 @@ export const runtime = "nodejs";
  * GET /api/openings/catalog
  */
 export async function GET(request: NextRequest) {
-  const limited = rateLimit(request, { windowMs: 60_000, max: 30 });
+  const limited = await rateLimit(request, { windowMs: 60_000, max: 30 });
   if (!limited.ok) {
     return NextResponse.json(
       { error: "RATE_LIMITED" },

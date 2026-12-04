@@ -125,7 +125,8 @@ describe("playArenaMatch — random games", () => {
       counts[res.outcome!.winner]++;
     }
     expect(counts.white + counts.black + counts.draw).toBe(50);
-  }, 60_000);
+    // Coverage instrumentation makes these 50 full games several times slower.
+  }, 240_000);
 
   it("reports each ply through onPly", async () => {
     const { deps } = fakeEngine({ seed: 7 });

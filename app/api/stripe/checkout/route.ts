@@ -3,7 +3,10 @@ import { createClient } from '@supabase/supabase-js';
 import { getStripe, getStripePriceId } from '@/lib/stripe';
 
 import type { StripeCheckoutResponse } from "@/lib/api-contract";
+import { rateLimitOrResponse } from "@/lib/rate-limit";
 export async function POST(req: NextRequest) {
+  const rateLimited = await rateLimitOrResponse(req, { windowMs: 60_000, max: 10 });
+  if (rateLimited) return rateLimited;
   try {
     const authHeader = req.headers.get('authorization');
     const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { rateLimit } from "@/lib/rate-limit";
 import { getAuthedUserFromRequest } from "@/lib/supabase-auth-request";
 import { createServiceSupabase } from "@/lib/supabase-service";
+import { z } from "zod";
+import { parseJsonBody } from "@/lib/api-validation";
 import {
   applyAccountProfilePatch,
   buildOwnAccountProfile,
@@ -55,14 +57,10 @@ export async function PATCH(request: NextRequest) {
   const sb = createServiceSupabase();
   if (!sb) return jsonError("Server misconfigured", 503);
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return jsonError("Invalid JSON", 400);
-  }
+  const parsed = await parseJsonBody(request, z.record(z.unknown()), { maxBytes: 16_000 });
+  if (!parsed.ok) return jsonError("Invalid JSON", parsed.status);
 
-  const patch = normalizeProfilePatch(body);
+  const patch = normalizeProfilePatch(parsed.data);
   if (patch.avatarUrl && !ownAccountAvatarPath(patch.avatarUrl, user.id, supabaseUrl)) {
     return jsonError("Invalid avatar URL", 400);
   }

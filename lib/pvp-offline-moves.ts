@@ -2,6 +2,8 @@
  * Offline PvP move queue — stores moves locally when disconnected and replays on reconnect.
  */
 
+import { arrayOf, isRecord, storageItem } from "@/lib/typed-storage";
+
 const LS_KEY = "ca_pvp_pending_moves";
 
 export interface PendingPvpMove {
@@ -10,38 +12,27 @@ export interface PendingPvpMove {
   clientTimestamp: number;
 }
 
+function isPendingPvpMove(value: unknown): value is PendingPvpMove {
+  return (
+    isRecord(value) &&
+    typeof value.gameId === "string" &&
+    typeof value.uci === "string" &&
+    typeof value.clientTimestamp === "number"
+  );
+}
+
+const pendingMoves = storageItem(LS_KEY, arrayOf(isPendingPvpMove), () => []);
+
 export function getPendingPvpMoves(gameId: string): PendingPvpMove[] {
-  if (typeof localStorage === "undefined") return [];
-  try {
-    const all = JSON.parse(localStorage.getItem(LS_KEY) ?? "[]") as PendingPvpMove[];
-    return all.filter((m) => m.gameId === gameId);
-  } catch {
-    return [];
-  }
+  return pendingMoves.get().filter((m) => m.gameId === gameId);
 }
 
 export function enqueuePendingPvpMove(gameId: string, uci: string): void {
-  if (typeof localStorage === "undefined") return;
-  try {
-    const all = JSON.parse(localStorage.getItem(LS_KEY) ?? "[]") as PendingPvpMove[];
-    all.push({ gameId, uci, clientTimestamp: Date.now() });
-    localStorage.setItem(LS_KEY, JSON.stringify(all));
-  } catch {
-    /* quota */
-  }
+  pendingMoves.set([...pendingMoves.get(), { gameId, uci, clientTimestamp: Date.now() }]);
 }
 
 export function clearPendingPvpMoves(gameId: string): void {
-  if (typeof localStorage === "undefined") return;
-  try {
-    const all = JSON.parse(localStorage.getItem(LS_KEY) ?? "[]") as PendingPvpMove[];
-    localStorage.setItem(
-      LS_KEY,
-      JSON.stringify(all.filter((m) => m.gameId !== gameId))
-    );
-  } catch {
-    /* ignore */
-  }
+  pendingMoves.set(pendingMoves.get().filter((m) => m.gameId !== gameId));
 }
 
 export async function replayPendingPvpMoves(

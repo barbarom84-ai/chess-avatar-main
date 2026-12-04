@@ -9,6 +9,13 @@ import { PVP_CHAT_MAX_BODY_LENGTH, pvpChatOpenRemainingMs, pvpChatSenderName } f
 import { canAccessPvpGameAsSpectator } from "@/lib/pvp-access";
 
 import type { PvpChatListResponse, PvpChatPostResponse } from "@/lib/api-contract";
+import { z } from "zod";
+import { parseJsonBody } from "@/lib/api-validation";
+
+const chatMessageSchema = z.object({
+  body: z.string().trim().min(1).max(PVP_CHAT_MAX_BODY_LENGTH),
+});
+
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
 
@@ -120,11 +127,9 @@ export async function POST(
     return jsonError("Chat closed for this game", 400);
   }
 
-  const body = (await request.json().catch(() => null)) as { body?: string } | null;
-  const raw = typeof body?.body === "string" ? body.body.trim() : "";
-  if (!raw || raw.length > PVP_CHAT_MAX_BODY_LENGTH) {
-    return jsonError("Invalid message", 400);
-  }
+  const parsed = await parseJsonBody(request, chatMessageSchema, { maxBytes: 4_000 });
+  if (!parsed.ok) return jsonError("Invalid message", parsed.status);
+  const raw = parsed.data.body;
 
   const { data: recent } = await sb
     .from("pvp_chat_messages")
@@ -151,7 +156,8 @@ export async function POST(
     .single();
 
   if (insErr || !inserted) {
-    return jsonError(insErr?.message ?? "Insert failed", 500);
+    if (insErr) console.error("pvp_chat_messages insert error:", insErr);
+    return jsonError("Insert failed", 500);
   }
 
   const summaries = await fetchAccountSummariesByUserIds(sb, [user.id]);

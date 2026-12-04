@@ -10,6 +10,7 @@ export type CoachStatus = "idle" | "loading" | "ready" | "error";
 export type CoachErrorCode =
   | "NOT_AUTHENTICATED"
   | "QUOTA_EXCEEDED"
+  | "QUOTA_UNAVAILABLE"
   | "RATE_LIMITED"
   | "OPENAI_ERROR"
   | "OPENAI_KEY_MISSING"

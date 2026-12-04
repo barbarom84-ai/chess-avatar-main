@@ -6,6 +6,8 @@ import {
   useState,
   useLayoutEffect,
   useEffect,
+  useCallback,
+  useMemo,
   ReactNode,
 } from "react";
 import {
@@ -36,7 +38,7 @@ export interface PieceSet {
   name: string;
   nameEn?: string;
   path: string; // Chemin du dossier des pièces
-  ext: string;  // Extension des fichiers ('png' ou 'svg')
+  ext: string;  // Extension des fichiers ('svg' ou 'webp', voir scripts/optimize-piece-images.mjs)
   description?: string; // Description courte pour l'UI
   descriptionEn?: string;
   premium?: boolean; // Requires premium to use
@@ -281,7 +283,7 @@ export const PIECE_SETS: PieceSet[] = [
     name: 'Néon Cyan',
     nameEn: 'Neon Cyan',
     path: '/pieces',
-    ext: 'png',
+    ext: 'webp',
     description: 'Style néon avec circuits tech',
     descriptionEn: 'Neon style with tech circuits',
     premium: false,
@@ -311,7 +313,7 @@ export const PIECE_SETS: PieceSet[] = [
     name: 'Fire & Ice',
     nameEn: 'Fire & Ice',
     path: '/pieces/fireice',
-    ext: 'svg',
+    ext: 'webp',
     description: 'Pièces feu et glace contrastées',
     descriptionEn: 'Contrasting fire and ice pieces',
     premium: true,
@@ -321,7 +323,7 @@ export const PIECE_SETS: PieceSet[] = [
     name: 'Earth & Stone',
     nameEn: 'Earth & Stone',
     path: '/pieces/earth-stone',
-    ext: 'svg',
+    ext: 'webp',
     description: 'Design élégant et raffiné',
     descriptionEn: 'Elegant and refined design',
     premium: true,
@@ -331,7 +333,7 @@ export const PIECE_SETS: PieceSet[] = [
     name: 'Constellation',
     nameEn: 'Constellation',
     path: '/pieces/constellation',
-    ext: 'png',
+    ext: 'webp',
     description: 'Armure orbitale, argent et ambre',
     descriptionEn: 'Orbital armor, silver and amber',
     premium: true,
@@ -343,7 +345,7 @@ export const PIECE_SETS: PieceSet[] = [
     name: 'Encre & Jade',
     nameEn: 'Ink & Jade',
     path: '/pieces/encre-jade',
-    ext: 'png',
+    ext: 'webp',
     description: "Traits d'encre et filets d'or",
     descriptionEn: 'Ink strokes and gold fillets',
     premium: true,
@@ -355,7 +357,7 @@ export const PIECE_SETS: PieceSet[] = [
     name: 'Abysse',
     nameEn: 'Abyss',
     path: '/pieces/abysse',
-    ext: 'png',
+    ext: 'webp',
     description: 'Nacre, corail et lueurs',
     descriptionEn: 'Pearl, coral, and glow',
     premium: true,
@@ -367,7 +369,7 @@ export const PIECE_SETS: PieceSet[] = [
     name: 'Horlogerie',
     nameEn: 'Clockwork',
     path: '/pieces/horlogerie',
-    ext: 'png',
+    ext: 'webp',
     description: 'Rouages de laiton et émail',
     descriptionEn: 'Brass gears and enamel',
     premium: true,
@@ -379,7 +381,7 @@ export const PIECE_SETS: PieceSet[] = [
     name: 'Chats',
     nameEn: 'Cats',
     path: '/pieces/chats',
-    ext: 'png',
+    ext: 'webp',
     description: 'Chats en aplats, couronne, mitre et tour',
     descriptionEn: 'Flat cats, with crown, mitre, and tower',
     premium: true,
@@ -513,7 +515,7 @@ export function ChessboardSettingsProvider({ children }: { children: ReactNode }
     applyBoardScaleCssVar(settings.boardScalePercent);
   }, [settings.boardScalePercent]);
 
-  const updateSettings = (newSettings: Partial<ChessboardSettings>) => {
+  const updateSettings = useCallback((newSettings: Partial<ChessboardSettings>) => {
     setSettings((prev) => {
       const next = { ...prev, ...newSettings };
       if (typeof newSettings.boardScalePercent === "number") {
@@ -522,15 +524,20 @@ export function ChessboardSettingsProvider({ children }: { children: ReactNode }
       if (typeof window !== "undefined") persistToStorage(next);
       return next;
     });
-  };
+  }, []);
 
-  const resetSettings = () => {
+  const resetSettings = useCallback(() => {
     setSettings(defaultSettings);
     if (typeof window !== "undefined") persistToStorage(defaultSettings);
-  };
+  }, []);
+
+  const value = useMemo(
+    () => ({ settings, updateSettings, resetSettings }),
+    [settings, updateSettings, resetSettings]
+  );
 
   return (
-    <ChessboardSettingsContext.Provider value={{ settings, updateSettings, resetSettings }}>
+    <ChessboardSettingsContext.Provider value={value}>
       {children}
     </ChessboardSettingsContext.Provider>
   );

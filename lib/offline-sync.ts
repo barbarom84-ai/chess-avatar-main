@@ -3,6 +3,8 @@
  * Uses IndexedDB when available, falls back to localStorage.
  */
 
+import { arrayOf, isRecord, readJson, writeJson } from "@/lib/typed-storage";
+
 const DB_NAME = "chess-avatar-offline";
 const DB_VERSION = 1;
 const STORE_PROFILES = "profiles";
@@ -79,23 +81,13 @@ async function idbDelete(storeName: string, id: string): Promise<void> {
   });
 }
 
-function lsRead<T>(key: string, fallback: T): T {
-  if (typeof localStorage === "undefined") return fallback;
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : fallback;
-  } catch {
-    return fallback;
-  }
+function lsReadList<T extends { id: string }>(key: string): T[] {
+  const hasId = (value: unknown): value is T => isRecord(value) && typeof value.id === "string";
+  return readJson(key, arrayOf(hasId), []);
 }
 
 function lsWrite(key: string, value: unknown): void {
-  if (typeof localStorage === "undefined") return;
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    /* quota */
-  }
+  writeJson(key, value);
 }
 
 export async function cacheProfileOffline(entry: OfflineProfileEntry): Promise<void> {
@@ -103,7 +95,7 @@ export async function cacheProfileOffline(entry: OfflineProfileEntry): Promise<v
   try {
     await idbPut(STORE_PROFILES, withSync);
   } catch {
-    const list = lsRead<OfflineProfileEntry[]>(LS_PROFILES_KEY, []);
+    const list = lsReadList<OfflineProfileEntry>(LS_PROFILES_KEY);
     const idx = list.findIndex((p) => p.id === entry.id);
     if (idx >= 0) list[idx] = withSync;
     else list.push(withSync);
@@ -118,7 +110,7 @@ export async function getOfflineProfiles(): Promise<OfflineProfileEntry[]> {
   } catch {
     /* fall through */
   }
-  return lsRead<OfflineProfileEntry[]>(LS_PROFILES_KEY, []);
+  return lsReadList<OfflineProfileEntry>(LS_PROFILES_KEY);
 }
 
 export async function enqueueSyncItem(item: Omit<SyncQueueItem, "id" | "created_at">): Promise<void> {
@@ -130,7 +122,7 @@ export async function enqueueSyncItem(item: Omit<SyncQueueItem, "id" | "created_
   try {
     await idbPut(STORE_SYNC_QUEUE, full);
   } catch {
-    const queue = lsRead<SyncQueueItem[]>(LS_QUEUE_KEY, []);
+    const queue = lsReadList<SyncQueueItem>(LS_QUEUE_KEY);
     queue.push(full);
     lsWrite(LS_QUEUE_KEY, queue);
   }
@@ -143,7 +135,7 @@ export async function getSyncQueue(): Promise<SyncQueueItem[]> {
   } catch {
     /* fall through */
   }
-  return lsRead<SyncQueueItem[]>(LS_QUEUE_KEY, []).sort((a, b) =>
+  return lsReadList<SyncQueueItem>(LS_QUEUE_KEY).sort((a, b) =>
     a.created_at.localeCompare(b.created_at)
   );
 }
@@ -152,7 +144,7 @@ export async function clearSyncItem(id: string): Promise<void> {
   try {
     await idbDelete(STORE_SYNC_QUEUE, id);
   } catch {
-    const queue = lsRead<SyncQueueItem[]>(LS_QUEUE_KEY, []).filter((q) => q.id !== id);
+    const queue = lsReadList<SyncQueueItem>(LS_QUEUE_KEY).filter((q) => q.id !== id);
     lsWrite(LS_QUEUE_KEY, queue);
   }
 }

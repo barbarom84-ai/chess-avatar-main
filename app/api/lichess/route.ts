@@ -4,8 +4,9 @@ import { rateLimit } from "@/lib/rate-limit";
 import { pickLichessPlatformRating } from "@/lib/platform-rating";
 
 import type { PlatformGamesResponse } from "@/lib/api-contract";
+import { fetchWithTimeout } from "@/lib/external-fetch";
 export async function GET(request: NextRequest) {
-  const limited = rateLimit(request, { windowMs: 60_000, max: 40 });
+  const limited = await rateLimit(request, { windowMs: 60_000, max: 40 });
   if (!limited.ok) {
     return NextResponse.json(
       { error: "Too many requests" },
@@ -29,7 +30,7 @@ export async function GET(request: NextRequest) {
 
   try {
     // 1. Récupérer le profil utilisateur pour l'avatar
-    const profileResponse = await fetch(`https://lichess.org/api/user/${encodeURIComponent(username)}`);
+    const profileResponse = await fetchWithTimeout(`https://lichess.org/api/user/${encodeURIComponent(username)}`);
     let avatarUrl = `https://lichess.org/assets/logo/lichess-pad3.svg`; // Avatar par défaut
     let platformRating: number | undefined;
 
@@ -45,7 +46,7 @@ export async function GET(request: NextRequest) {
     }
 
     // 2. Récupérer les parties
-    const response = await fetch(
+    const response = await fetchWithTimeout(
       `https://lichess.org/api/games/user/${encodeURIComponent(username)}?max=10&opening=true&pgnInJson=true`,
       {
         headers: {

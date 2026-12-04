@@ -33,6 +33,7 @@ import { track } from "@/lib/track";
 import { enqueuePendingPvpMove, replayPendingPvpMoves } from "@/lib/pvp-offline-moves";
 import { useChessboardSettings } from "@/contexts/ChessboardSettingsContext";
 import { usePvpGamePresence } from "@/hooks/usePvpGamePresence";
+import { pvpResyncIntervalMs, realtimeRetryDelayMs } from "@/lib/pvp-realtime-policy";
 
 type Role = "white" | "black" | null;
 
@@ -66,6 +67,9 @@ function mergeMovesByPly(existing: PvpMoveRow[], incoming: PvpMoveRow): PvpMoveR
   return [...map.values()].sort((a, b) => a.ply - b.ply);
 }
 
+/** Hook-level clock resolution; player bars tick faster on their own. */
+const TIMED_CLOCK_TICK_MS = 250;
+
 function mergeGameRow(game: PvpGameRow, patch: Partial<PvpGameRow>): PvpGameRow {
   return { ...game, ...patch };
 }
@@ -98,6 +102,8 @@ export function useOnlineGame(gameId: string | null, userId: string | null) {
     () => typeof navigator !== "undefined" && navigator.onLine
   );
   const [realtimeSubscribed, setRealtimeSubscribed] = useState(false);
+  const [realtimeGeneration, setRealtimeGeneration] = useState(0);
+  const realtimeAttemptRef = useRef(0);
   const [lastEventAt, setLastEventAt] = useState<number | null>(null);
   const [lastApiOkAt, setLastApiOkAt] = useState<number | null>(null);
   const [opponentLastSeenAt, setOpponentLastSeenAt] = useState<number | null>(null);
@@ -332,6 +338,8 @@ export function useOnlineGame(gameId: string | null, userId: string | null) {
     }
 
     const client = supabase;
+    let disposed = false;
+    let retryTimer: number | null = null;
     const ch = client
       .channel(`pvp:${gameId}:${userId}`)
       .on(
@@ -431,20 +439,42 @@ export function useOnlineGame(gameId: string | null, userId: string | null) {
         }
       )
       .subscribe((status) => {
-        if (status === "SUBSCRIBED") setRealtimeSubscribed(true);
+        if (disposed) return;
+        if (status === "SUBSCRIBED") {
+          setRealtimeSubscribed(true);
+          if (realtimeAttemptRef.current > 0) {
+            // Events may have been missed while the channel was down.
+            void refreshSilentRef.current();
+          }
+          realtimeAttemptRef.current = 0;
+          return;
+        }
         if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
           setRealtimeSubscribed(false);
+          if (retryTimer != null) return;
+          const delayMs = realtimeRetryDelayMs(realtimeAttemptRef.current);
+          realtimeAttemptRef.current += 1;
+          retryTimer = window.setTimeout(() => {
+            retryTimer = null;
+            if (!disposed) setRealtimeGeneration((g) => g + 1);
+          }, delayMs);
         }
       });
 
     channelRef.current = ch;
 
     return () => {
+      disposed = true;
+      if (retryTimer != null) window.clearTimeout(retryTimer);
       void client.removeChannel(ch);
       channelRef.current = null;
       setRealtimeSubscribed(false);
     };
-  }, [gameId, userId, canUseRealtime, touchEvent, markOpponentSeen]);
+  }, [gameId, userId, canUseRealtime, touchEvent, markOpponentSeen, realtimeGeneration]);
+
+  useEffect(() => {
+    realtimeAttemptRef.current = 0;
+  }, [gameId]);
 
   const prevPvpStatusRef = useRef<string | null>(null);
   useEffect(() => {
@@ -501,13 +531,11 @@ export function useOnlineGame(gameId: string | null, userId: string | null) {
       );
       return () => window.clearInterval(id);
     }
-    let rafId = 0;
-    const tick = () => {
-      setClockNow(nowFromServerAnchor(serverTimeAnchorRef.current));
-      rafId = requestAnimationFrame(tick);
-    };
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    const id = window.setInterval(
+      () => setClockNow(nowFromServerAnchor(serverTimeAnchorRef.current)),
+      TIMED_CLOCK_TICK_MS
+    );
+    return () => window.clearInterval(id);
   }, [usesMoveClock, state.game?.clock_mode]);
 
   const syncedClockNow = clockNow;
@@ -550,11 +578,18 @@ export function useOnlineGame(gameId: string | null, userId: string | null) {
 
   useEffect(() => {
     if (!gameId || !isParticipant || state.game?.status !== "playing") return;
-    if (state.game.clock_mode !== "timed" && state.game.clock_mode !== "correspondence") return;
-    const intervalMs = state.game.clock_mode === "timed" ? 12_000 : 120_000;
+    const intervalMs = pvpResyncIntervalMs(state.game.clock_mode, realtimeSubscribed);
+    if (intervalMs == null) return;
     const id = window.setInterval(() => void refreshSilent(), intervalMs);
     return () => window.clearInterval(id);
-  }, [gameId, isParticipant, state.game?.status, state.game?.clock_mode, refreshSilent]);
+  }, [
+    gameId,
+    isParticipant,
+    state.game?.status,
+    state.game?.clock_mode,
+    realtimeSubscribed,
+    refreshSilent,
+  ]);
 
   useEffect(() => {
     if (!pendingUci) return;
@@ -631,9 +666,8 @@ export function useOnlineGame(gameId: string | null, userId: string | null) {
       const turnSince = myTurnSinceRef.current;
       const thinkMs = turnSince == null ? undefined : Math.round(performance.now() - turnSince);
       const clockChess = chessForPvpClockAuthority(game, state.moves);
-      if (
-        isPvpSideToMoveTimedOut(game, clockChess.turn(), syncedClockNow, clockChess.history().length)
-      ) {
+      const nowMs = nowFromServerAnchor(serverTimeAnchorRef.current);
+      if (isPvpSideToMoveTimedOut(game, clockChess.turn(), nowMs, clockChess.history().length)) {
         void refreshSilent();
         throw new Error("Time expired");
       }
@@ -703,7 +737,7 @@ export function useOnlineGame(gameId: string | null, userId: string | null) {
         throw e;
       }
     },
-    [gameId, state.role, state.game, state.moves, pendingUci, fetchWithAuth, userId, chess, refreshSilent, syncedClockNow, browserOnline]
+    [gameId, state.role, state.game, state.moves, pendingUci, fetchWithAuth, userId, refreshSilent, browserOnline]
   );
 
   const submitMoveRef = useRef(submitMove);

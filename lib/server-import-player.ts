@@ -8,6 +8,7 @@ import {
   profileCacheKey,
   setCachedProfileResponse,
 } from "@/lib/profile-api-cache";
+import { fetchWithTimeout, isChessComApiUrl } from "@/lib/external-fetch";
 
 const ARCHIVE_FETCH_CONCURRENCY = 4;
 
@@ -97,7 +98,7 @@ export async function fetchChessComPlayerData(username: string): Promise<{
   }
 
   const encoded = encodeURIComponent(username);
-  const profileRes = await fetch(`https://api.chess.com/pub/player/${encoded}`);
+  const profileRes = await fetchWithTimeout(`https://api.chess.com/pub/player/${encoded}`);
   if (!profileRes.ok) return null;
 
   const profile: unknown = await profileRes.json().catch(() => null);
@@ -110,7 +111,7 @@ export async function fetchChessComPlayerData(username: string): Promise<{
 
   let platformRating: number | undefined;
   try {
-    const statsRes = await fetch(
+    const statsRes = await fetchWithTimeout(
       `https://api.chess.com/pub/player/${encoded}/stats`
     );
     if (statsRes.ok) {
@@ -120,7 +121,7 @@ export async function fetchChessComPlayerData(username: string): Promise<{
     /* ignore */
   }
 
-  const archivesRes = await fetch(
+  const archivesRes = await fetchWithTimeout(
     `https://api.chess.com/pub/player/${encoded}/games/archives`
   );
   if (!archivesRes.ok) return null;
@@ -129,7 +130,7 @@ export async function fetchChessComPlayerData(username: string): Promise<{
   const archiveUrls: string[] = Array.isArray(
     (archivesData as { archives?: unknown })?.archives
   )
-    ? (archivesData as { archives: string[] }).archives
+    ? (archivesData as { archives: unknown[] }).archives.filter(isChessComApiUrl)
     : [];
 
   if (archiveUrls.length === 0) return null;
@@ -140,7 +141,7 @@ export async function fetchChessComPlayerData(username: string): Promise<{
     ARCHIVE_FETCH_CONCURRENCY,
     async (archiveUrl) => {
       try {
-        const monthlyRes = await fetch(archiveUrl);
+        const monthlyRes = await fetchWithTimeout(archiveUrl);
         if (!monthlyRes.ok) return [] as ChessComArchiveGame[];
         const monthlyData: unknown = await monthlyRes.json().catch(() => null);
         if (
@@ -217,7 +218,7 @@ export async function fetchLichessPlayerData(username: string): Promise<{
     };
   }
 
-  const profileResponse = await fetch(
+  const profileResponse = await fetchWithTimeout(
     `https://lichess.org/api/user/${encodeURIComponent(username)}`
   );
   let avatarUrl = `https://lichess.org/assets/logo/lichess-pad3.svg`;
@@ -234,7 +235,7 @@ export async function fetchLichessPlayerData(username: string): Promise<{
     }
   }
 
-  const response = await fetch(
+  const response = await fetchWithTimeout(
     `https://lichess.org/api/games/user/${encodeURIComponent(username)}?max=10&opening=true&pgnInJson=true`,
     { headers: { Accept: "application/x-ndjson" } }
   );

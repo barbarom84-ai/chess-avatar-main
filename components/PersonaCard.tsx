@@ -15,6 +15,7 @@ import ProfileEditor from "./ProfileEditor";
 import { saveRecentConfig } from "@/lib/storage";
 import { toast } from "sonner";
 import { saveProfileToCloud, isAuthenticated } from "@/lib/supabase-storage";
+import { accountApiHeaders } from "@/lib/account-api-auth";
 import { prepareConfigForExport } from "@/lib/forced-line-utils";
 import { OPENINGS_DATABASE } from "@/lib/openings-library";
 import AuthModal from "./AuthModal";
@@ -110,9 +111,14 @@ export default function PersonaCard({ stats, config, profileId }: PersonaCardPro
       const exportData = buildExportData();
       const res = await fetch("/api/engine-pack", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: await accountApiHeaders(),
         body: JSON.stringify(exportData),
       });
+
+      if (res.status === 401) {
+        setShowAuthModal(true);
+        return;
+      }
 
       if (!res.ok) {
         let detail = `HTTP ${res.status}`;

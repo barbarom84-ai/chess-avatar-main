@@ -4,7 +4,7 @@ import type {
   LocalizedString,
   MoveChallenge,
   OpeningLesson,
-} from "./opening-lessons";
+} from "./opening-lessons-types";
 
 /**
  * Companion metadata file colocated with each `*.pgn` under `data/historical-games/`.

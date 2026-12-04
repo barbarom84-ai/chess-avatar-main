@@ -7,8 +7,8 @@ import SanNotation from "@/components/SanNotation";
 import PromotionDialog from "@/components/PromotionDialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import type { MoveChallenge } from "@/lib/opening-lessons";
-import { pickLocalized } from "@/lib/opening-lessons";
+import type { MoveChallenge } from "@/lib/opening-lessons-types";
+import { pickLocalized } from "@/lib/opening-lessons-types";
 import {
   fenAfterUciMoves,
   uciToSanFromFen,

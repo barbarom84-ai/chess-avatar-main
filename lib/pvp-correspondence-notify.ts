@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PvpGameRow } from "@/lib/pvp-chess";
+import { fetchWithTimeout } from "@/lib/external-fetch";
 
 const FROM_ADDRESS = "Chess Avatar <noreply@contact.chessavatar.net>";
 
@@ -46,7 +47,7 @@ export async function notifyCorrespondenceYourTurn(
     </div>
   `;
 
-  await fetch("https://api.resend.com/emails", {
+  await fetchWithTimeout("https://api.resend.com/emails", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",

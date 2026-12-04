@@ -28,8 +28,15 @@ export function usePvpClockDisplay({
   lang: Language;
   nowMs?: number;
 }) {
-  const [internalNow, setInternalNow] = useState(() => Date.now());
-  const now = externalNow ?? internalNow;
+  const [internalNow, setInternalNow] = useState(() => externalNow ?? Date.now());
+  /** Server-clock offset carried by `externalNow`, so local ticks stay on the server timeline. */
+  const offsetRef = useRef(0);
+  useEffect(() => {
+    if (externalNow != null) offsetRef.current = externalNow - Date.now();
+  }, [externalNow]);
+  const smoothTicking =
+    game.clock_mode === "timed" && game.status === "playing";
+  const now = smoothTicking ? internalNow : (externalNow ?? internalNow);
   const [whiteLow, setWhiteLow] = useState(false);
   const [blackLow, setBlackLow] = useState(false);
   const warnedWhiteRef = useRef(false);
@@ -57,12 +64,17 @@ export function usePvpClockDisplay({
       ? Math.max(0, Number(game.clock_initial_sec)) * 1000
       : 0;
 
+  const hasExternalNow = externalNow != null;
   useEffect(() => {
-    if (externalNow != null || !showClocks) return;
+    if (!showClocks) return;
+    if (hasExternalNow && !smoothTicking) return;
     const intervalMs = correspondence ? 60_000 : 50;
-    const id = window.setInterval(() => setInternalNow(Date.now()), intervalMs);
+    const id = window.setInterval(
+      () => setInternalNow(Date.now() + offsetRef.current),
+      intervalMs
+    );
     return () => window.clearInterval(id);
-  }, [externalNow, showClocks, correspondence]);
+  }, [hasExternalNow, smoothTicking, showClocks, correspondence]);
 
   useEffect(() => {
     if (!showClocks) {

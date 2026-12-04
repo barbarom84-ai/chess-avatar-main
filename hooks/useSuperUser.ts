@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
-import { isActiveSuperPlan } from "@/lib/subscription-access";
+import { isAppAdmin } from "@/lib/admin-access";
 
+/** `isSuperUser` means "app admin" (see `app_admins`), not the super subscription plan. */
 export function useSuperUser(): { isSuperUser: boolean; loading: boolean; userId: string | null } {
   const [state, setState] = useState({
     isSuperUser: false,
@@ -28,13 +29,7 @@ export function useSuperUser(): { isSuperUser: boolean; loading: boolean; userId
           return;
         }
 
-        const { data } = await client
-          .from("subscriptions")
-          .select("plan, status")
-          .eq("user_id", user.id)
-          .single();
-
-        const isSuperUser = isActiveSuperPlan(data?.plan, data?.status);
+        const isSuperUser = await isAppAdmin(client, user.id);
         if (mounted) {
           setState({ isSuperUser, loading: false, userId: user.id });
         }

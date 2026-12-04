@@ -20,9 +20,12 @@ import {
 } from "@/lib/ascension/campaign-tracks";
 
 import type { AscensionPuzzlesResponse } from "@/lib/api-contract";
+import { rateLimitOrResponse } from "@/lib/rate-limit";
 export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
+  const rateLimited = await rateLimitOrResponse(request, { windowMs: 60_000, max: 60 });
+  if (rateLimited) return rateLimited;
   const auth = await requireAscensionAuth(request);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });

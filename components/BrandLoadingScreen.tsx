@@ -35,7 +35,7 @@ export default function BrandLoadingScreen({ label }: { label: string }) {
           style={{ width: 68, height: 68 }}
         >
           <Image
-            src="/knight-logo.png"
+            src="/knight-logo-192.webp"
             alt="Chess Avatar"
             width={44}
             height={44}

@@ -8,6 +8,7 @@ import {
 } from "@/lib/account-server";
 
 import type { FriendsListResponse } from "@/lib/api-contract";
+import { rateLimitOrResponse } from "@/lib/rate-limit";
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
 
@@ -16,6 +17,8 @@ function jsonError(message: string, status: number) {
 }
 
 export async function GET(request: NextRequest) {
+  const rateLimited = await rateLimitOrResponse(request, { windowMs: 60_000, max: 60 });
+  if (rateLimited) return rateLimited;
   const user = await getAuthedUserFromRequest(request, supabaseUrl, supabaseAnonKey);
   if (!user) return jsonError("Unauthorized", 401);
 
@@ -31,6 +34,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const rateLimited = await rateLimitOrResponse(request, { windowMs: 60_000, max: 30 });
+  if (rateLimited) return rateLimited;
   const user = await getAuthedUserFromRequest(request, supabaseUrl, supabaseAnonKey);
   if (!user) return jsonError("Unauthorized", 401);
 
@@ -60,6 +65,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const rateLimited = await rateLimitOrResponse(request, { windowMs: 60_000, max: 30 });
+  if (rateLimited) return rateLimited;
   const user = await getAuthedUserFromRequest(request, supabaseUrl, supabaseAnonKey);
   if (!user) return jsonError("Unauthorized", 401);
 

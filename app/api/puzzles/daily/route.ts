@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { rateLimit } from "@/lib/rate-limit";
 import { normalizeLichessPuzzlePayload } from "@/lib/lichess-puzzle";
+import { fetchWithTimeout } from "@/lib/external-fetch";
 
 export async function GET(request: NextRequest) {
-  const limited = rateLimit(request, { windowMs: 60_000, max: 40 });
+  const limited = await rateLimit(request, { windowMs: 60_000, max: 40 });
   if (!limited.ok) {
     return NextResponse.json(
       { error: "Too many requests" },
@@ -15,7 +16,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const response = await fetch("https://lichess.org/api/puzzle/daily", {
+    const response = await fetchWithTimeout("https://lichess.org/api/puzzle/daily", {
       headers: { Accept: "application/json" },
       next: { revalidate: 300 },
     });

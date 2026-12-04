@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { rateLimit } from "@/lib/rate-limit";
 import { getAuthedUserFromRequest } from "@/lib/supabase-auth-request";
 import { createServiceSupabase } from "@/lib/supabase-service";
-import { isSuperUserServer } from "@/lib/is-super-user-server";
+import { isAppAdmin } from "@/lib/admin-access";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
   const sb = createServiceSupabase();
   if (!sb) return jsonError("Server misconfigured", 503);
 
-  if (!(await isSuperUserServer(sb, user.id))) {
+  if (!(await isAppAdmin(sb, user.id))) {
     return jsonError("Forbidden", 403);
   }
 

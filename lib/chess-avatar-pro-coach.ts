@@ -5,7 +5,7 @@ export const CHESS_AVATAR_PRO_COACH_ID = "chess-avatar-pro";
 /** Built-in house coach for game review. */
 export const CHESS_AVATAR_PRO_STATS: PersonaStats = {
   username: "ChessAvatarPro",
-  avatarUrl: "/knight-logo.png",
+  avatarUrl: "/knight-logo-192.webp",
   gameCount: 0,
   winRate: 55,
   drawRate: 25,
@@ -17,7 +17,7 @@ export const CHESS_AVATAR_PRO_STATS: PersonaStats = {
 
 export const CHESS_AVATAR_PRO_CONFIG: EngineConfig = {
   name: "ChessAvatarPro",
-  avatarUrl: "/knight-logo.png",
+  avatarUrl: "/knight-logo-192.webp",
   elo: 2400,
   difficulty: 4,
   aggressiveness: 55,

@@ -4,6 +4,7 @@ import { resolveChampionTier } from "@/lib/ascension/tiers";
 import { mapDbChampionCard, requireAscensionAuth } from "@/lib/ascension/server-auth";
 
 import type { AscensionInitResponse } from "@/lib/api-contract";
+import { rateLimitOrResponse } from "@/lib/rate-limit";
 export const runtime = "nodejs";
 
 async function ensureChampionCard(admin: SupabaseClient, userId: string) {
@@ -58,6 +59,8 @@ async function ensureChampionCard(admin: SupabaseClient, userId: string) {
 }
 
 export async function POST(request: NextRequest) {
+  const rateLimited = await rateLimitOrResponse(request, { windowMs: 60_000, max: 30 });
+  if (rateLimited) return rateLimited;
   const auth = await requireAscensionAuth(request);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
@@ -75,6 +78,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
+  const rateLimited = await rateLimitOrResponse(request, { windowMs: 60_000, max: 60 });
+  if (rateLimited) return rateLimited;
   const auth = await requireAscensionAuth(request);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });

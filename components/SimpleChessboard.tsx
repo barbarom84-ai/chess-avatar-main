@@ -2,7 +2,7 @@
 
 import { Chess, type Square, type Piece } from "chess.js";
 import Image from "next/image";
-import { useEffect, useId, useMemo, useRef, useState, useCallback } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState, useCallback } from "react";
 import { useChessboardSettings, getPieceImagePath } from "@/contexts/ChessboardSettingsContext";
 import {
   LICHESS_ARROW_COLORS,
@@ -60,7 +60,9 @@ interface SimpleChessboardProps {
   onSquareTap?: (square: string) => void;
 }
 
-export default function SimpleChessboard({
+export default memo(SimpleChessboard);
+
+function SimpleChessboard({
   position,
   onDrop,
   orientation = "white",

@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceSupabase } from "@/lib/supabase-service";
 import { getAuthedUserFromRequest } from "@/lib/supabase-auth-request";
-import { isSuperUserServer } from "@/lib/is-super-user-server";
+import { isAppAdmin } from "@/lib/admin-access";
 import {
   mapDbCampaignTrack,
   normalizeTrackSlug,
   type CampaignTrackLayout,
   type CampaignTrackUnlockRule,
 } from "@/lib/ascension/campaign-tracks";
+import { rateLimitOrResponse } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
@@ -26,13 +27,15 @@ async function requireAdmin(request: NextRequest) {
   if (!admin) {
     return { error: NextResponse.json({ error: "Supabase not configured" }, { status: 503 }) };
   }
-  if (!(await isSuperUserServer(admin, user.id))) {
+  if (!(await isAppAdmin(admin, user.id))) {
     return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
   }
   return { admin };
 }
 
 export async function GET(request: NextRequest) {
+  const rateLimited = await rateLimitOrResponse(request, { windowMs: 60_000, max: 60 });
+  if (rateLimited) return rateLimited;
   const gate = await requireAdmin(request);
   if ("error" in gate && gate.error) return gate.error;
 
@@ -51,6 +54,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const rateLimited = await rateLimitOrResponse(request, { windowMs: 60_000, max: 30 });
+  if (rateLimited) return rateLimited;
   const gate = await requireAdmin(request);
   if ("error" in gate && gate.error) return gate.error;
 
@@ -120,6 +125,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const rateLimited = await rateLimitOrResponse(request, { windowMs: 60_000, max: 30 });
+  if (rateLimited) return rateLimited;
   const gate = await requireAdmin(request);
   if ("error" in gate && gate.error) return gate.error;
 

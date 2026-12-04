@@ -19,6 +19,7 @@ export { isWasmSimdSupported } from "@/lib/wasm-simd";
 
 const WORKER_URL = "/chessavatar/worker.js";
 const DEFAULT_NNUE_URL = "/chessavatar/nn-default.nnue";
+const WORKER_IDLE_GRACE_MS = 10_000;
 
 type QueueTask = () => Promise<void>;
 
@@ -56,15 +57,47 @@ class ChessAvatarClient {
   private nnueFailed = false;
   private lastSearchStats: ChessAvatarSearchStats | null = null;
   private engineVersionLabel: string | null = null;
+  private stateListeners = new Set<() => void>();
+  private statsEmitTimer: ReturnType<typeof setTimeout> | null = null;
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** Notified when readiness, NNUE state or search stats change (stats at most every 250 ms). */
+  onStateChange(listener: () => void): () => void {
+    this.stateListeners.add(listener);
+    return () => {
+      this.stateListeners.delete(listener);
+    };
+  }
+
+  private emitState(): void {
+    this.stateListeners.forEach((listener) => listener());
+  }
+
+  private emitStatsThrottled(): void {
+    if (this.statsEmitTimer) return;
+    this.statsEmitTimer = setTimeout(() => {
+      this.statsEmitTimer = null;
+      this.emitState();
+    }, 250);
+  }
 
   acquire(): void {
     this.refCount += 1;
+    if (this.idleTimer) {
+      clearTimeout(this.idleTimer);
+      this.idleTimer = null;
+    }
     if (this.refCount === 1) void this.initWorker();
   }
 
+  /** The worker (and its loaded NNUE) outlives the last release by a grace delay. */
   release(): void {
     this.refCount = Math.max(0, this.refCount - 1);
-    if (this.refCount === 0) this.destroyWorker();
+    if (this.refCount > 0 || this.idleTimer) return;
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = null;
+      if (this.refCount === 0) this.destroyWorker();
+    }, WORKER_IDLE_GRACE_MS);
   }
 
   /** UCI handshake complete. */
@@ -129,6 +162,7 @@ class ChessAvatarClient {
       nps: nps ? parseInt(nps, 10) : 0,
       timeMs: time ? parseInt(time, 10) : 0,
     };
+    this.emitStatsThrottled();
   }
 
   private resolvePlayReadyWaiters(): void {
@@ -140,6 +174,7 @@ class ChessAvatarClient {
   private beginNnueLoad(): void {
     if (!this.nnueUrl || !this.worker || this.nnueReady || this.nnueLoading) return;
     this.nnueLoading = true;
+    this.emitState();
     void this.loadNnueIntoWorker();
   }
 
@@ -179,6 +214,7 @@ class ChessAvatarClient {
 
         if (message === "nnue-loading") {
           this.nnueLoading = true;
+          this.emitState();
           return;
         }
 
@@ -187,6 +223,7 @@ class ChessAvatarClient {
           this.nnueReady = true;
           this.nnueFailed = false;
           this.resolvePlayReadyWaiters();
+          this.emitState();
           return;
         }
 
@@ -195,6 +232,7 @@ class ChessAvatarClient {
           this.nnueFailed = true;
           trackChessAvatarTelemetry("chessavatar_nnue_failed");
           this.resolvePlayReadyWaiters();
+          this.emitState();
           return;
         }
 
@@ -220,6 +258,7 @@ class ChessAvatarClient {
           waiters.forEach((w) => w(true));
           this.drainQueue();
           this.beginNnueLoad();
+          this.emitState();
         }
       };
 
@@ -237,6 +276,7 @@ class ChessAvatarClient {
         waiters.forEach((w) => w(false));
         const playWaiters = this.playReadyWaiters.splice(0);
         playWaiters.forEach((w) => w(false));
+        this.emitState();
       };
 
       worker.postMessage("uci");
@@ -249,6 +289,7 @@ class ChessAvatarClient {
       waiters.forEach((w) => w(false));
       const playWaiters = this.playReadyWaiters.splice(0);
       playWaiters.forEach((w) => w(false));
+      this.emitState();
     }
   }
 
@@ -264,6 +305,10 @@ class ChessAvatarClient {
     this.nnueFailed = false;
     this.lastSearchStats = null;
     this.engineVersionLabel = null;
+    if (this.statsEmitTimer) {
+      clearTimeout(this.statsEmitTimer);
+      this.statsEmitTimer = null;
+    }
     if (this.worker) {
       this.worker.terminate();
       this.worker = null;

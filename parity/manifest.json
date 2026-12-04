@@ -47,7 +47,7 @@
     {
       "path": "parity/constants.json",
       "android": "parity/constants.json",
-      "sha256": "ba17db9034cd4d5ec45aa8a25c67087a6d1299c1974962169e7e462dbb46be9e"
+      "sha256": "af23c5c0ccc6c37f0eb80624b97a84afef301a4bf26c2ff551ec19c4c26540d7"
     },
     {
       "path": "parity/data/openings/catalog.json",

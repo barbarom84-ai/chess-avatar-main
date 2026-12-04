@@ -1,6 +1,6 @@
 import type { Move } from "chess.js";
 import { Chess } from "chess.js";
-import type { MoveChallenge } from "@/lib/opening-lessons";
+import type { MoveChallenge } from "@/lib/opening-lessons-types";
 import { parsePgnBlock, chessAtPly, suggestWrongMoves } from "@/lib/pgn-to-uci";
 
 /** Minimum plies before we ask for a move (skip ultra-early opening). */

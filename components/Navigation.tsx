@@ -116,7 +116,7 @@ export default function Navigation() {
               className="flex items-center gap-2 text-xl font-bold text-cyan-400 hover:text-cyan-300 transition-colors"
             >
               <Image
-                src="/knight-logo.png"
+                src="/knight-logo-64.webp"
                 alt=""
                 width={28}
                 height={28}

@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { isActiveSuperPlan } from "@/lib/subscription-access";
+import { isAppAdmin } from "@/lib/admin-access";
 import { rateLimit } from "@/lib/rate-limit";
 import { splitPgnGames } from "@/lib/pgn-to-uci";
+import { fetchWithTimeout } from "@/lib/external-fetch";
 
 export const runtime = "nodejs";
 
@@ -144,23 +145,42 @@ async function authorizeSuperUser(req: NextRequest): Promise<{ ok: true } | { ok
     error: authError,
   } = await supabase.auth.getUser();
   if (authError || !user?.id) return { ok: false, status: 401, error: "NOT_AUTHENTICATED" };
-  const { data: subRow } = await supabase
-    .from("subscriptions")
-    .select("plan, status")
-    .eq("user_id", user.id)
-    .single();
-  if (!isActiveSuperPlan(subRow?.plan, subRow?.status)) {
+  if (!(await isAppAdmin(supabase, user.id))) {
     return { ok: false, status: 403, error: "FORBIDDEN" };
   }
   return { ok: true };
 }
 
+const MAX_REDIRECTS = 3;
+const UPSTREAM_TIMEOUT_MS = 15_000;
+
+/** Follows redirects by hand so every hop is re-checked against the host allowlist. */
+async function fetchAllowlisted(url: string, headers: Record<string, string> | undefined): Promise<Response> {
+  let current = url;
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const res = await fetchWithTimeout(
+      current,
+      {
+        method: "GET",
+        headers: { Accept: "application/x-chess-pgn, text/plain;q=0.9, */*;q=0.5", ...(headers ?? {}) },
+        redirect: "manual",
+      },
+      UPSTREAM_TIMEOUT_MS
+    );
+    if (res.status < 300 || res.status >= 400) return res;
+    const location = res.headers.get("location");
+    if (!location) return res;
+    const next = new URL(location, current);
+    if (next.protocol !== "https:" || !findAdapter(next)) {
+      throw new Error("REDIRECT_NOT_ALLOWED");
+    }
+    current = next.toString();
+  }
+  throw new Error("TOO_MANY_REDIRECTS");
+}
+
 async function fetchWithSizeCap(url: string, headers: Record<string, string> | undefined): Promise<{ body: string; contentType: string }> {
-  const res = await fetch(url, {
-    method: "GET",
-    headers: { Accept: "application/x-chess-pgn, text/plain;q=0.9, */*;q=0.5", ...(headers ?? {}) },
-    redirect: "follow",
-  });
+  const res = await fetchAllowlisted(url, headers);
   if (!res.ok) {
     throw new Error(`Upstream ${res.status} ${res.statusText}`);
   }
@@ -197,7 +217,7 @@ async function fetchWithSizeCap(url: string, headers: Record<string, string> | u
 }
 
 export async function POST(req: NextRequest) {
-  const limited = rateLimit(req, { windowMs: 60_000, max: 30 });
+  const limited = await rateLimit(req, { windowMs: 60_000, max: 30 });
   if (!limited.ok) {
     return NextResponse.json(
       { error: "Too many requests" },
@@ -240,8 +260,9 @@ export async function POST(req: NextRequest) {
     raw = await fetchWithSizeCap(resolved.fetchUrl, resolved.headers);
   } catch (err) {
     const message = err instanceof Error ? err.message : "FETCH_FAILED";
+    const known = ["PGN_TOO_LARGE", "REDIRECT_NOT_ALLOWED", "TOO_MANY_REDIRECTS"];
     const status = message === "PGN_TOO_LARGE" ? 413 : 502;
-    return NextResponse.json({ error: message }, { status });
+    return NextResponse.json({ error: known.includes(message) ? message : "FETCH_FAILED" }, { status });
   }
 
   const pgn = adapter.parse ? await adapter.parse(raw.body, raw.contentType) : raw.body;

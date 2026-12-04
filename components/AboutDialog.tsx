@@ -26,7 +26,7 @@ export default function AboutDialog({
       <DialogContent className="theme-bg-secondary max-w-sm border-slate-700">
         <DialogHeader className="items-center text-center sm:text-center">
           <Image
-            src="/knight-logo.png"
+            src="/knight-logo-192.webp"
             alt=""
             width={56}
             height={56}

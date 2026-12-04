@@ -5,6 +5,7 @@ import {
 } from "@/lib/ascension/server-auth";
 
 import type { AscensionCardResponse, AscensionPatchCardResponse } from "@/lib/api-contract";
+import { rateLimitOrResponse } from "@/lib/rate-limit";
 export const runtime = "nodejs";
 
 const ALLOWED_CLASSES = new Set([
@@ -17,6 +18,8 @@ const ALLOWED_CLASSES = new Set([
 const ALLOWED_ELEMENTS = new Set(["fire", "earth", "water", "air", "neutral"]);
 
 export async function GET(request: NextRequest) {
+  const rateLimited = await rateLimitOrResponse(request, { windowMs: 60_000, max: 60 });
+  if (rateLimited) return rateLimited;
   const auth = await requireAscensionAuth(request);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
@@ -53,6 +56,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
+  const rateLimited = await rateLimitOrResponse(request, { windowMs: 60_000, max: 30 });
+  if (rateLimited) return rateLimited;
   const auth = await requireAscensionAuth(request);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });

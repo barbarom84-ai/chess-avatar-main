@@ -12,7 +12,7 @@ import PuzzlesModeRail, { type PuzzleMode } from "@/components/puzzles/PuzzlesMo
 import PuzzlesMetaPanel from "@/components/puzzles/PuzzlesMetaPanel";
 import { useLanguage } from "@/lib/language-context";
 import type { NormalizedLichessPuzzle } from "@/lib/lichess-puzzle";
-import type { HistoricalGame } from "@/lib/opening-lessons";
+import type { HistoricalGame } from "@/lib/opening-lessons-types";
 import type { CloudPuzzlePayload } from "@/lib/cloud-puzzle";
 import { fenAfterUciMoves, verboseMovesFromUciLine } from "@/lib/learn-chess-utils";
 import {

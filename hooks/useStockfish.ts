@@ -56,6 +56,21 @@ const DEBUG = typeof window !== "undefined" && (window as unknown as { __CHESS_D
 export type BotMoveInfo = { scoreStm?: number };
 type BotMoveResult = { move: string; scoreStm?: number };
 
+function sameSearchStats(
+  a: ChessAvatarSearchStats | null,
+  b: ChessAvatarSearchStats | null
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.depth === b.depth &&
+    a.scoreCp === b.scoreCp &&
+    a.nodes === b.nodes &&
+    a.nps === b.nps &&
+    a.timeMs === b.timeMs
+  );
+}
+
 function botEngineContext(config: EngineConfig): BotEngineContext {
   return { elo: config.elo, difficulty: config.difficulty };
 }
@@ -87,7 +102,8 @@ export function useStockfish() {
       setIsChessAvatarReady(chessAvatarAllowed && chessAvatarClient.isReady);
       setIsChessAvatarPlayReady(chessAvatarAllowed && chessAvatarClient.isPlayReady);
       setIsChessAvatarNnueLoading(chessAvatarAllowed && chessAvatarClient.isNnueLoading);
-      setChessAvatarSearchStats(chessAvatarAllowed ? chessAvatarClient.searchStats : null);
+      const nextStats = chessAvatarAllowed ? chessAvatarClient.searchStats : null;
+      setChessAvatarSearchStats((prev) => (sameSearchStats(prev, nextStats) ? prev : nextStats));
     };
 
     const syncStockfishReady = () => {
@@ -118,11 +134,13 @@ export function useStockfish() {
     });
 
     const unsubEngine = stockfishClient.onEngineChange(syncStockfishReady);
-    const poll = setInterval(syncReady, 500);
+    const unsubChessAvatar = chessAvatarAllowed
+      ? chessAvatarClient.onStateChange(syncReady)
+      : () => {};
 
     return () => {
       cancelled = true;
-      clearInterval(poll);
+      unsubChessAvatar();
       unsubEngine();
       stockfishClient.release();
       if (chessAvatarAllowed) {
@@ -299,17 +317,11 @@ export function useStockfish() {
         };
 
         ctx.onLine((line) => {
-          if (line.startsWith("info ") && line.includes(" pv ")) {
-            const parsed = parseStockfishPvInfoLine(line);
-            if (parsed) {
-              lineMoves.set(parsed.multipv, parsed.pvUci[0]!);
-              lineScores.set(parsed.pvUci[0]!, parsed.evalPawns);
-            }
-          }
-
-          if (line.includes("score cp")) {
-            const match = line.match(/score cp (-?\d+)/);
-            if (match) setCurrentEval(parseInt(match[1], 10) / 100);
+          const parsed = parseStockfishPvInfoLine(line);
+          if (parsed) {
+            lineMoves.set(parsed.multipv, parsed.pvUci[0]!);
+            lineScores.set(parsed.pvUci[0]!, parsed.evalPawns);
+            if (parsed.multipv === 1 && !parsed.isMate) setCurrentEval(parsed.evalPawns);
           }
 
           if (line.startsWith("bestmove")) {
@@ -418,16 +430,9 @@ export function useStockfish() {
         };
 
         ctx.onLine((line) => {
-          if (multiPv > 1 && line.startsWith("info ") && line.includes(" pv ")) {
-            const mp = line.match(/\bmultipv\s+(\d+)/i);
-            const pvMatch = line.match(/\bpv\s+(\S+)/);
-            if (mp && pvMatch) {
-              const idx = parseInt(mp[1], 10);
-              const first = pvMatch[1];
-              if (first && /^[a-h][1-8][a-h][1-8]/.test(first)) {
-                lineMoves.set(idx, first);
-              }
-            }
+          if (multiPv > 1) {
+            const parsed = parseStockfishPvInfoLine(line);
+            if (parsed) lineMoves.set(parsed.multipv, parsed.pvUci[0]!);
           }
           if (line.startsWith("bestmove")) {
             const raw = line.split(/\s+/)[1];

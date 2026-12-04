@@ -4,6 +4,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { pickChessComPlatformRating } from "@/lib/platform-rating";
 
 import type { PlatformGamesResponse } from "@/lib/api-contract";
+import { fetchWithTimeout, isChessComApiUrl } from "@/lib/external-fetch";
 interface ChessComArchiveGame {
   uuid?: string;
   end_time?: number;
@@ -13,7 +14,7 @@ interface ChessComArchiveGame {
 }
 
 export async function GET(request: NextRequest) {
-  const limited = rateLimit(request, { windowMs: 60_000, max: 30 });
+  const limited = await rateLimit(request, { windowMs: 60_000, max: 30 });
   if (!limited.ok) {
     return NextResponse.json(
       { error: "Too many requests" },
@@ -36,7 +37,7 @@ export async function GET(request: NextRequest) {
   const encoded = encodeURIComponent(username);
 
   try {
-    const profileRes = await fetch(`https://api.chess.com/pub/player/${encoded}`);
+    const profileRes = await fetchWithTimeout(`https://api.chess.com/pub/player/${encoded}`);
     if (!profileRes.ok) {
       return NextResponse.json(
         { error: "Player not found", errorKey: "chesscomPlayerNotFound" },
@@ -59,7 +60,7 @@ export async function GET(request: NextRequest) {
 
     let platformRating: number | undefined;
     try {
-      const statsRes = await fetch(`https://api.chess.com/pub/player/${encoded}/stats`);
+      const statsRes = await fetchWithTimeout(`https://api.chess.com/pub/player/${encoded}/stats`);
       if (statsRes.ok) {
         const stats: unknown = await statsRes.json().catch(() => null);
         if (stats && typeof stats === "object") {
@@ -71,14 +72,14 @@ export async function GET(request: NextRequest) {
     }
 
     // 2. Récupérer les archives mensuelles (et non seulement le mois en cours)
-    const archivesRes = await fetch(`https://api.chess.com/pub/player/${encoded}/games/archives`);
+    const archivesRes = await fetchWithTimeout(`https://api.chess.com/pub/player/${encoded}/games/archives`);
     if (!archivesRes.ok) {
       return NextResponse.json({ error: "Chess.com API error", errorKey: "genericError" }, { status: 500 });
     }
 
     const archivesData: unknown = await archivesRes.json().catch(() => null);
     const archiveUrls: string[] = Array.isArray((archivesData as { archives?: unknown })?.archives)
-      ? ((archivesData as { archives: string[] }).archives)
+      ? (archivesData as { archives: unknown[] }).archives.filter(isChessComApiUrl)
       : [];
 
     if (archiveUrls.length === 0) {
@@ -91,7 +92,7 @@ export async function GET(request: NextRequest) {
 
     for (const archiveUrl of recentArchiveUrls) {
       try {
-        const monthlyRes = await fetch(archiveUrl);
+        const monthlyRes = await fetchWithTimeout(archiveUrl);
         if (!monthlyRes.ok) continue;
         const monthlyData: unknown = await monthlyRes.json().catch(() => null);
         if (

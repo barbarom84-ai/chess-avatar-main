@@ -1,59 +1,16 @@
 import { getOpeningById, type Opening } from "@/lib/openings-library";
 import { attachStaticGames, loadHistoricalGames } from "@/lib/historical-games-loader";
+import type { OpeningLesson } from "@/lib/opening-lessons-types";
 
-export type LocalizedString = { fr: string; en: string };
-
-export interface ModelMoveComment {
-  uci: string;
-  comment: LocalizedString;
-}
-
-/** Coup à deviner : position après uciMoves[0..afterMoveCount-1], le coup joué dans la partie est uciMoves[afterMoveCount]. */
-export interface MoveChallenge {
-  id: string;
-  afterMoveCount: number;
-  prompt: LocalizedString;
-  correctUci: string;
-  wrongChoices: string[];
-  hints: LocalizedString[];
-  insight: LocalizedString;
-}
-
-export interface HistoricalGame {
-  id: string;
-  white: string;
-  black: string;
-  result: string;
-  date: string;
-  event: LocalizedString;
-  uciMoves: string[];
-  annotations: { afterMoveIndex: number; text: LocalizedString }[];
-  /** Contexte ou anecdote sur le cadre de la partie. */
-  anecdote?: LocalizedString;
-  challenges?: MoveChallenge[];
-}
-
-export interface OpeningVariant {
-  id: string;
-  title: LocalizedString;
-  description?: LocalizedString;
-  line: ModelMoveComment[];
-}
-
-export interface OpeningLesson {
-  openingId: string;
-  hook: LocalizedString;
-  recommendedFor: LocalizedString;
-  overview: LocalizedString;
-  mainIdeas: LocalizedString[];
-  typicalPlans: LocalizedString[];
-  traps: LocalizedString[];
-  whatToRemember: LocalizedString[];
-  modelLine: ModelMoveComment[];
-  /** Branches nommées (Giuoco Piano, Evans, etc.). */
-  variants?: OpeningVariant[];
-  historicalGames: HistoricalGame[];
-}
+export type {
+  HistoricalGame,
+  LocalizedString,
+  ModelMoveComment,
+  MoveChallenge,
+  OpeningLesson,
+  OpeningVariant,
+} from "@/lib/opening-lessons-types";
+export { pickLocalized } from "@/lib/opening-lessons-types";
 
 /**
  * Lessons defined inline in this file. Historical games that come from
@@ -1341,10 +1298,6 @@ export function getLesson(openingId: string): OpeningLesson | undefined {
 
 export function getAllLessons(): OpeningLesson[] {
   return OPENING_LESSONS;
-}
-
-export function pickLocalized(s: LocalizedString, lang: "fr" | "en"): string {
-  return lang === "en" ? s.en : s.fr;
 }
 
 export function lessonWithOpening(lesson: OpeningLesson, lang: "fr" | "en"): {

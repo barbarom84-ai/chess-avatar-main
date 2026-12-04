@@ -1,5 +1,5 @@
 import { loadHistoricalGames } from "@/lib/historical-games-loader";
-import type { HistoricalGame } from "@/lib/opening-lessons";
+import type { HistoricalGame } from "@/lib/opening-lessons-types";
 
 /** Keep games that define at least one `MoveChallenge` (catalog mode list). */
 export function filterGamesWithChallenges(

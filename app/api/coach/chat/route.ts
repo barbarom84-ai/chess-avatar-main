@@ -1,22 +1,53 @@
 import { NextRequest, NextResponse } from "next/server";
 import OpenAI from "openai";
+import { z } from "zod";
 import { createAnonSupabase, createServiceSupabase } from "@/lib/supabase-service";
 import { rateLimit } from "@/lib/rate-limit";
 import { hasActivePremiumAccess } from "@/lib/subscription-access";
-import { buildSystemPrompt, type ChatRequest } from "@/lib/avatar-chat-prompt";
+import { buildSystemPrompt } from "@/lib/avatar-chat-prompt";
 import { localizeFrenchCoachText } from "@/lib/localized-san";
-import { hydrateReviewChatContext, expandReviewCoachUserMessage } from "@/lib/review-coach-context";
+import {
+  hydrateReviewChatContext,
+  expandReviewCoachUserMessage,
+  type ReviewChatContext,
+} from "@/lib/review-coach-context";
 import { PARITY } from "@/lib/parity-contract";
+import { parseJsonBody } from "@/lib/api-validation";
+import { refundCoachQuota, reserveCoachQuota } from "@/lib/coach-quota";
 
 import type { CoachChatResponse } from "@/lib/api-contract";
 export const runtime = "nodejs";
 
 const MODEL = "gpt-4o-mini";
 const FREE_DAILY_QUOTA = PARITY.coach.freeDailyQuota;
+const MAX_BODY_BYTES = 48_000;
 
-interface ChatRequestBody extends ChatRequest {
-  history?: { role: "user" | "assistant"; content: string }[];
-}
+const shortText = (max: number) => z.string().max(max);
+
+const chatBodySchema = z.object({
+  message: z.string().trim().min(1).max(2_000),
+  lang: z.enum(["fr", "en"]),
+  stats: z.object({
+    username: z.string().trim().min(1).max(64),
+    style: shortText(64),
+    winRate: z.number().finite(),
+    topOpenings: z
+      .array(z.object({ name: shortText(120), count: z.number().finite() }))
+      .max(10)
+      .optional(),
+  }),
+  config: z.object({
+    playStyle: shortText(64),
+    elo: z.number().finite(),
+    favoriteOpening: shortText(120),
+  }),
+  role: z.enum(["house", "persona"]).optional(),
+  review: z.custom<ReviewChatContext>((v) => v == null || typeof v === "object").optional(),
+  history: z
+    .array(z.object({ role: z.enum(["user", "assistant"]), content: shortText(2_000) }))
+    .max(20)
+    .optional(),
+});
 
 export async function POST(req: NextRequest) {
   const limited = await rateLimit(req, { windowMs: 60_000, max: 30 });
@@ -35,16 +66,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "OPENAI_KEY_MISSING" }, { status: 503 });
   }
 
-  let body: ChatRequestBody;
-  try {
-    body = (await req.json()) as ChatRequestBody;
-  } catch {
-    return NextResponse.json({ error: "INVALID_BODY" }, { status: 400 });
+  const parsed = await parseJsonBody(req, chatBodySchema, { maxBytes: MAX_BODY_BYTES });
+  if (!parsed.ok) {
+    return NextResponse.json({ error: "INVALID_BODY" }, { status: parsed.status });
   }
-
-  if (!body.message?.trim() || !body.stats?.username) {
-    return NextResponse.json({ error: "INVALID_BODY" }, { status: 400 });
-  }
+  const body = parsed.data;
 
   const supabase = createAnonSupabase(token);
   if (!supabase) {
@@ -63,21 +89,28 @@ export async function POST(req: NextRequest) {
 
   const isPremium = hasActivePremiumAccess(sub?.plan, sub?.status);
 
+  const admin = isPremium ? null : createServiceSupabase();
+  let reservedDay: string | null = null;
+  let remaining: number | null = null;
   if (!isPremium) {
-    const admin = createServiceSupabase();
-    if (admin) {
-      const today = new Date().toISOString().slice(0, 10);
-      const { data: usageRow } = await admin
-        .from("coach_usage")
-        .select("count")
-        .eq("user_id", user.id)
-        .eq("day", today)
-        .maybeSingle();
-      const count = typeof usageRow?.count === "number" ? usageRow.count : 0;
-      if (count >= FREE_DAILY_QUOTA) {
-        return NextResponse.json({ error: "QUOTA_EXCEEDED" }, { status: 429 });
-      }
+    // Without the service role the free quota cannot be enforced: refuse rather than run unmetered.
+    if (!admin) {
+      return NextResponse.json({ error: "SUPABASE_NOT_CONFIGURED" }, { status: 503 });
     }
+    let reservation;
+    try {
+      reservation = await reserveCoachQuota(admin, user.id, FREE_DAILY_QUOTA);
+    } catch {
+      return NextResponse.json({ error: "QUOTA_UNAVAILABLE" }, { status: 503 });
+    }
+    if (reservation.kind === "exceeded") {
+      return NextResponse.json({ error: "QUOTA_EXCEEDED" }, { status: 429 });
+    }
+    if (reservation.kind === "unavailable") {
+      return NextResponse.json({ error: "QUOTA_UNAVAILABLE" }, { status: 503 });
+    }
+    reservedDay = reservation.day;
+    remaining = Math.max(0, FREE_DAILY_QUOTA - reservation.count);
   }
 
   const openai = new OpenAI({ apiKey: openaiKey });
@@ -90,7 +123,7 @@ export async function POST(req: NextRequest) {
       review?.lastMove ||
       review?.playerColor
   );
-  const trimmed = body.message.trim();
+  const trimmed = body.message;
   const userContent = isReview
     ? expandReviewCoachUserMessage(trimmed, review, body.lang)
     : trimmed;
@@ -104,7 +137,7 @@ export async function POST(req: NextRequest) {
   const messages: OpenAI.Chat.ChatCompletionMessageParam[] = [
     { role: "system", content: system },
     ...history.map((h) => ({
-      role: h.role as "user" | "assistant",
+      role: h.role,
       content: h.content,
     })),
     { role: "user", content: userContent },
@@ -128,38 +161,13 @@ export async function POST(req: NextRequest) {
           ])
         : raw;
 
-    let remaining: number | null = null;
-    if (!isPremium) {
-      const admin = createServiceSupabase();
-      if (admin) {
-        const today = new Date().toISOString().slice(0, 10);
-        const { data: usageRow } = await admin
-          .from("coach_usage")
-          .select("count")
-          .eq("user_id", user.id)
-          .eq("day", today)
-          .maybeSingle();
-        const prev = typeof usageRow?.count === "number" ? usageRow.count : 0;
-        const next = prev + 1;
-        await admin.from("coach_usage").upsert(
-          {
-            user_id: user.id,
-            day: today,
-            count: next,
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: "user_id,day" }
-        );
-        remaining = Math.max(0, FREE_DAILY_QUOTA - next);
-      }
-    }
-
     return NextResponse.json({
       reply,
       remaining,
       limit: isPremium ? null : FREE_DAILY_QUOTA,
     } satisfies CoachChatResponse);
   } catch {
+    if (admin && reservedDay) await refundCoachQuota(admin, user.id, reservedDay);
     return NextResponse.json({ error: "OPENAI_ERROR" }, { status: 502 });
   }
 }

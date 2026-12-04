@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceSupabase } from "@/lib/supabase-service";
 import { getAuthedUserFromRequest } from "@/lib/supabase-auth-request";
-import { isSuperUserServer } from "@/lib/is-super-user-server";
+import { isAppAdmin } from "@/lib/admin-access";
 import { validateStandardPuzzleLine } from "@/lib/ascension/puzzle-validation";
 import { normalizeTrackSlug } from "@/lib/ascension/campaign-tracks";
 import {
@@ -13,6 +13,7 @@ import {
   nextFreeStandardLevel,
   type CampaignLevelSlot,
 } from "@/lib/ascension/lichess-import";
+import { rateLimitOrResponse } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
@@ -49,6 +50,8 @@ function parseIncoming(raw: unknown): IncomingBrilliant | null {
 }
 
 export async function POST(request: NextRequest) {
+  const rateLimited = await rateLimitOrResponse(request, { windowMs: 60_000, max: 30 });
+  if (rateLimited) return rateLimited;
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
@@ -67,7 +70,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Supabase not configured" }, { status: 503 });
   }
 
-  if (!(await isSuperUserServer(admin, user.id))) {
+  if (!(await isAppAdmin(admin, user.id))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

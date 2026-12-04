@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { describe, it } from "vitest";
 
 import { analyzePersona, estimatePersonaElo, type PersonaGameInput } from "./analysis";
 import { clampProfileElo, MIN_PROFILE_ELO, MAX_PROFILE_ELO } from "./persona-engine-params";

@@ -119,7 +119,7 @@ function CoachFace({
       style={{ width: size, height: size }}
     >
       <Image
-        src={src || "/knight-logo.png"}
+        src={src || "/knight-logo-192.webp"}
         alt={name}
         width={size}
         height={size}

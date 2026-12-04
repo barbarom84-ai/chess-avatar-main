@@ -46,6 +46,11 @@ const nextConfig: NextConfig = {
     ],
   },
   headers: async () => {
+    // Static assets keep stable URLs (no content hash), so they are not marked immutable:
+    // a long max-age plus stale-while-revalidate avoids re-validating them on every visit
+    // while still picking up a new engine build within a week.
+    const engineCache = "public, max-age=604800, stale-while-revalidate=2592000";
+    const imageCache = "public, max-age=2592000, stale-while-revalidate=2592000";
     return [
       {
         // Headers pour les fichiers WASM
@@ -57,6 +62,11 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      { source: '/:file(stockfish.*)', headers: [{ key: 'Cache-Control', value: engineCache }] },
+      { source: '/chessavatar/:path*', headers: [{ key: 'Cache-Control', value: engineCache }] },
+      { source: '/pieces/:path*', headers: [{ key: 'Cache-Control', value: imageCache }] },
+      { source: '/personalities/:path*', headers: [{ key: 'Cache-Control', value: imageCache }] },
+      { source: '/:file(knight-logo.*)', headers: [{ key: 'Cache-Control', value: imageCache }] },
       {
         // Headers de sécurité pour toutes les routes
         source: '/:path*',

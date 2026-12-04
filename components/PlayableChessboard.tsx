@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { useStableCallback } from "@/hooks/useStableCallback";
 import { Chess, type Square } from "chess.js";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -112,6 +113,8 @@ function chessFromSanHistory(history: string[]): Chess {
   }
   return c;
 }
+
+const NO_ARROWS: Array<{ from: string; to: string; color?: string }> = [];
 
 export default function PlayableChessboard({
   config,
@@ -317,6 +320,17 @@ export default function PlayableChessboard({
     }
     return Object.keys(out).length ? out : undefined;
   }, [reviewMode, currentMoveIndex, moveHistory, moveAnnotations]);
+
+  const boardArrows = useMemo(() => {
+    if (reviewMode) return NO_ARROWS;
+    return [
+      ...(lastMove
+        ? [{ from: lastMove.from, to: lastMove.to, color: LICHESS_ARROW_COLORS.shiftCtrlAltYellow }]
+        : []),
+      ...forcedLineArrows,
+      ...theoryBoardArrows,
+    ];
+  }, [reviewMode, lastMove, forcedLineArrows, theoryBoardArrows]);
 
   const gameRef = useRef(game);
   const moveHistoryRef = useRef(moveHistory);
@@ -639,6 +653,7 @@ export default function PlayableChessboard({
 
     return false;
   };
+  const stableOnDrop = useStableCallback(onDrop);
 
   const checkGameState = async (
     overrideGame?: Chess,
@@ -1581,27 +1596,11 @@ export default function PlayableChessboard({
                   ? reviewPositionChess.fen()
                   : game.fen()
               }
-              onDrop={onDrop}
+              onDrop={stableOnDrop}
               orientation={boardOrientation}
               lastMove={boardLastMoveForDisplay}
               squareEmojis={reviewSquareEmojis}
-              arrows={
-                !reviewMode
-                  ? [
-                      ...(lastMove
-                        ? [
-                            {
-                              from: lastMove.from,
-                              to: lastMove.to,
-                              color: LICHESS_ARROW_COLORS.shiftCtrlAltYellow,
-                            },
-                          ]
-                        : []),
-                      ...forcedLineArrows,
-                      ...theoryBoardArrows,
-                    ]
-                  : []
-              }
+              arrows={boardArrows}
             />
           </Card>
 

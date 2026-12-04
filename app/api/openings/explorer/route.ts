@@ -5,6 +5,7 @@ import {
   getCachedExplorer,
   setCachedExplorer,
 } from "@/lib/explorer-response-cache";
+import { fetchWithTimeout } from "@/lib/external-fetch";
 
 export const runtime = "nodejs";
 
@@ -24,7 +25,7 @@ function isValidFen(fen: unknown): fen is string {
  * GET ?fen=...&pool=masters|lichess
  */
 export async function GET(request: NextRequest) {
-  const limited = rateLimit(request, { windowMs: 60_000, max: 30 });
+  const limited = await rateLimit(request, { windowMs: 60_000, max: 30 });
   if (!limited.ok) {
     return NextResponse.json(
       { error: "RATE_LIMITED" },
@@ -58,7 +59,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const res = await fetch(url.toString(), {
+    const res = await fetchWithTimeout(url.toString(), {
       headers: {
         Accept: "application/json",
         "User-Agent": "ChessAvatar/1.0 (opening explorer proxy)",

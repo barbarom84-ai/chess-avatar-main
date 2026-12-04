@@ -662,17 +662,20 @@ export async function migrateLocalToCloud(): Promise<number> {
     const localConfigs = getSavedConfigs();
     
     let migrated = 0;
-    
-    for (const saved of localConfigs) {
-      // Vérifier si le profil existe déjà
-      const { data: existing } = await supabase
-        .from('profiles')
-        .select('id')
-        .eq('user_id', user.id)
-        .eq('username', saved.config.name)
-        .single();
+    if (localConfigs.length === 0) return 0;
 
-      if (!existing) {
+    // One query for every local name instead of one lookup per profile.
+    const { data: existingRows, error: existingError } = await supabase
+      .from('profiles')
+      .select('username')
+      .eq('user_id', user.id)
+      .in('username', localConfigs.map((saved) => saved.config.name));
+    if (existingError) throw existingError;
+    const existingNames = new Set((existingRows ?? []).map((row) => row.username as string));
+
+    for (const saved of localConfigs) {
+      if (!existingNames.has(saved.config.name)) {
+        existingNames.add(saved.config.name);
         // Créer des stats minimales depuis la config
         const stats: PersonaStats = {
           username: saved.config.name,

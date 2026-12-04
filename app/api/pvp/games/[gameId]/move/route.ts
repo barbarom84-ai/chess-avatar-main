@@ -1,5 +1,6 @@
 import { Chess } from "chess.js";
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { getAuthedUserFromRequest } from "@/lib/supabase-auth-request";
 import { createServiceSupabase } from "@/lib/supabase-service";
 import type { PvpGameRow, PvpMoveRow } from "@/lib/pvp-chess";
@@ -15,6 +16,13 @@ import { pvpRateLimitOrResponse } from "@/lib/pvp-api-rate-limit";
 import { notifyCorrespondenceYourTurn } from "@/lib/pvp-correspondence-notify";
 
 import type { PvpMoveResponse } from "@/lib/api-contract";
+import { parseJsonBody } from "@/lib/api-validation";
+
+const moveBodySchema = z.object({
+  uci: z.string().max(8),
+  thinkMs: z.unknown().optional(),
+});
+
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
 
@@ -36,9 +44,10 @@ export async function POST(
   if (!sb) return jsonError("Server misconfigured", 503);
 
   const { gameId } = await context.params;
-  const body = (await request.json().catch(() => null)) as { uci?: string; thinkMs?: unknown } | null;
-  const uciRaw = body?.uci;
-  const uci = typeof uciRaw === "string" ? normalizeUci(uciRaw) : null;
+  const parsedBody = await parseJsonBody(request, moveBodySchema, { maxBytes: 2_000 });
+  if (!parsedBody.ok) return jsonError("Invalid UCI", parsedBody.status);
+  const body = parsedBody.data;
+  const uci = normalizeUci(body.uci);
   if (!uci) return jsonError("Invalid UCI", 400);
 
   const { data: game, error: gErr } = await sb
@@ -74,11 +83,11 @@ export async function POST(
   const isMover = expectWhite ? isWhite : isBlack;
   const lagMs =
     isMover && row.clock_mode === "timed"
-      ? lagCompensationMs(computeMoveTimeSpentMs(row.clock_turn_started_at, now), body?.thinkMs)
+      ? lagCompensationMs(computeMoveTimeSpentMs(row.clock_turn_started_at, now), body.thinkMs)
       : 0;
   const timeoutEarly = checkTimeoutForTimedGame(row, chess, now - lagMs);
   if (timeoutEarly) {
-    await sb.from("pvp_games").update(timeoutEarly).eq("id", gameId);
+    await sb.from("pvp_games").update(timeoutEarly).eq("id", gameId).eq("status", "playing");
     return jsonError(timeoutEarly.status === "aborted" ? "Game aborted" : "Game over (time)", 400);
   }
 
@@ -87,7 +96,7 @@ export async function POST(
 
   const clock = applyMoveClockUpdate(row, chess, now, lagMs);
   if (clock.kind === "timeout") {
-    await sb.from("pvp_games").update(clock.patch).eq("id", gameId);
+    await sb.from("pvp_games").update(clock.patch).eq("id", gameId).eq("status", "playing");
     return jsonError(clock.patch.status === "aborted" ? "Game aborted" : "Time forfeiture", 400);
   }
 
@@ -96,7 +105,8 @@ export async function POST(
       ? computeMoveTimeSpentMs(row.clock_turn_started_at, now)
       : null;
 
-  const next = new Chess(chess.fen());
+  // Applied on the replayed game so threefold repetition sees the full history.
+  const next: Chess = chess;
   if (!applyUciMove(next, uci)) return jsonError("Illegal move", 400);
 
   let result: string | null = row.result;
@@ -138,28 +148,7 @@ export async function POST(
     ongoingClock.clock_turn_started_at = clock.clock_turn_started_at;
   }
 
-  const gameUpdate = {
-    status: newStatus,
-    result,
-    result_reason: resultReason,
-    ...ongoingClock,
-  };
-
-  if (newStatus === "finished") {
-    const { error: finishErr } = await sb.from("pvp_games").update(gameUpdate).eq("id", gameId);
-    if (finishErr) return jsonError(finishErr.message ?? "Update failed", 500);
-  } else {
-    const { error: clockErr } = await sb.from("pvp_games").update(ongoingClock).eq("id", gameId);
-    if (clockErr) return jsonError(clockErr.message ?? "Clock update failed", 500);
-    void notifyCorrespondenceYourTurn(
-      sb,
-      { ...row, ...ongoingClock } as PvpGameRow,
-      user.id,
-      gameId,
-      request.headers.get("origin")
-    );
-  }
-
+  // The (game_id, ply) unique constraint serializes concurrent moves, so the move goes in first.
   const { data: insertedMove, error: insErr } = await sb
     .from("pvp_moves")
     .insert({
@@ -172,9 +161,41 @@ export async function POST(
     .select("id, game_id, ply, uci, played_by, created_at, time_spent_ms")
     .single();
 
-  if (insErr) {
-    if (insErr.code === "23505") return jsonError("Move already submitted", 409);
-    return jsonError(insErr.message ?? "Insert failed", 500);
+  if (insErr || !insertedMove) {
+    if (insErr?.code === "23505") return jsonError("Move already submitted", 409);
+    console.error("[pvp/move] insert failed", insErr);
+    return jsonError("Insert failed", 500);
+  }
+
+  const gameUpdate =
+    newStatus === "finished"
+      ? { status: newStatus, result, result_reason: resultReason, ...ongoingClock }
+      : ongoingClock;
+  const { data: updatedRows, error: updErr } = await sb
+    .from("pvp_games")
+    .update(gameUpdate)
+    .eq("id", gameId)
+    .eq("status", "playing")
+    .select("id");
+
+  if (updErr || !updatedRows?.length) {
+    // Resigned, timed out or aborted between the read and this move: undo the insert.
+    await sb.from("pvp_moves").delete().eq("id", insertedMove.id);
+    if (updErr) {
+      console.error("[pvp/move] game update failed", updErr);
+      return jsonError("Update failed", 500);
+    }
+    return jsonError("Game is not active", 409);
+  }
+
+  if (newStatus !== "finished") {
+    void notifyCorrespondenceYourTurn(
+      sb,
+      { ...row, ...ongoingClock } as PvpGameRow,
+      user.id,
+      gameId,
+      request.headers.get("origin")
+    );
   }
 
   const gamePatch: Partial<PvpGameRow> = {

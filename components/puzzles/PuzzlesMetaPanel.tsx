@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import type { NormalizedLichessPuzzle } from "@/lib/lichess-puzzle";
-import type { HistoricalGame } from "@/lib/opening-lessons";
-import { pickLocalized } from "@/lib/opening-lessons";
+import type { HistoricalGame } from "@/lib/opening-lessons-types";
+import { pickLocalized } from "@/lib/opening-lessons-types";
 
 export interface PuzzlesMetaPanelLabels {
   openLearn: string;

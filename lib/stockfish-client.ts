@@ -18,6 +18,8 @@ const DEBUG =
   typeof window !== "undefined" &&
   (window as unknown as { __CHESS_DEBUG?: boolean }).__CHESS_DEBUG;
 
+export const WORKER_IDLE_GRACE_MS = 10_000;
+
 type QueueTask = () => Promise<void>;
 export type StockfishPriority = "high" | "low";
 
@@ -115,22 +117,31 @@ class StockfishClient {
   private engineListeners = new Set<() => void>();
   private preferenceUnsub: (() => void) | null = null;
   private activeFail: ((err: Error) => void) | null = null;
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
 
   acquire(): void {
     this.refCount += 1;
+    if (this.idleTimer) {
+      clearTimeout(this.idleTimer);
+      this.idleTimer = null;
+    }
     if (this.refCount === 1) {
       this.ensurePreferenceSubscription();
       this.initWorker();
     }
   }
 
+  /** The worker outlives the last release by a grace delay so page navigations reuse it. */
   release(): void {
     this.refCount = Math.max(0, this.refCount - 1);
-    if (this.refCount === 0) {
+    if (this.refCount > 0 || this.idleTimer) return;
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = null;
+      if (this.refCount > 0) return;
       this.destroyWorker();
       this.preferenceUnsub?.();
       this.preferenceUnsub = null;
-    }
+    }, WORKER_IDLE_GRACE_MS);
   }
 
   get isReady(): boolean {

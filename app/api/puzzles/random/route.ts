@@ -4,9 +4,10 @@ import {
   firstPuzzleFromBatchResponse,
   normalizeLichessPuzzlePayload,
 } from "@/lib/lichess-puzzle";
+import { fetchWithTimeout } from "@/lib/external-fetch";
 
 export async function GET(request: NextRequest) {
-  const limited = rateLimit(request, { windowMs: 60_000, max: 40 });
+  const limited = await rateLimit(request, { windowMs: 60_000, max: 40 });
   if (!limited.ok) {
     return NextResponse.json(
       { error: "Too many requests" },
@@ -27,7 +28,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const response = await fetch(lichessUrl.toString(),
+    const response = await fetchWithTimeout(lichessUrl.toString(),
       {
         headers: { Accept: "application/json" },
         cache: "no-store",
@@ -52,7 +53,7 @@ export async function GET(request: NextRequest) {
     }
 
     /** Batch/mix omits `puzzle.fen`; detail endpoint matches daily shape and includes FEN. */
-    const detailRes = await fetch(
+    const detailRes = await fetchWithTimeout(
       `https://lichess.org/api/puzzle/${encodeURIComponent(first.puzzleId)}`,
       {
         headers: { Accept: "application/json" },
