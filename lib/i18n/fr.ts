@@ -1568,6 +1568,58 @@ export const fr = {
       signInError: "Erreur lors de la connexion",
       signUpError: "Erreur lors de l'inscription",
       footer: "En vous connectant, vous acceptez de sauvegarder vos profils sur Supabase",
+      accountExists:
+        "Un compte existe déjà avec cette adresse. Connectez-vous ou réinitialisez votre mot de passe.",
+      accountPendingConfirmation:
+        "Cette adresse est déjà inscrite mais n'a pas encore été confirmée. Vérifiez votre boîte de réception (et les spams), ou renvoyez l'email de confirmation.",
+      resendConfirmation: "Renvoyer l'email de confirmation",
+      resendSent: "Email de confirmation renvoyé. Pensez à vérifier vos spams.",
+      resendCooldown: "Renvoyer dans {seconds} s",
+      forgotPassword: "Mot de passe oublié ?",
+      forgotTitle: "Réinitialiser le mot de passe",
+      forgotDescription:
+        "Saisissez votre adresse email : nous vous enverrons un lien pour choisir un nouveau mot de passe.",
+      sendResetLink: "Envoyer le lien",
+      sendingResetLink: "Envoi...",
+      resetLinkSent:
+        "Si un compte existe pour cette adresse, un email de réinitialisation vient d'être envoyé.",
+      backToSignIn: "Retour à la connexion",
+      goToSignIn: "Se connecter",
+      networkError:
+        "Impossible de joindre le serveur. Vérifiez votre connexion internet puis réessayez.",
+      unknownError: "Une erreur inattendue est survenue. Réessayez dans quelques instants.",
+      errInvalidCredentials:
+        "Email ou mot de passe incorrect. Vérifiez vos identifiants ou réinitialisez votre mot de passe.",
+      errEmailNotConfirmed:
+        "Votre adresse email n'est pas encore confirmée. Cliquez sur le lien reçu par email, ou demandez-en un nouveau.",
+      errWeakPassword: "Mot de passe trop faible : utilisez au moins 6 caractères.",
+      errPasswordPwned:
+        "Ce mot de passe est apparu dans une fuite de données connue. Choisissez-en un autre.",
+      errPasswordCharacters:
+        "Le mot de passe doit contenir des minuscules, majuscules, chiffres et symboles.",
+      errInvalidEmail: "Adresse email invalide. Vérifiez qu'elle est correctement saisie.",
+      errEmailNotAuthorized: "Cette adresse email n'est pas autorisée à recevoir nos emails.",
+      errRateLimit: "Trop de tentatives. Patientez quelques minutes avant de réessayer.",
+      errRateLimitSeconds: "Trop de tentatives. Réessayez dans {seconds} secondes.",
+      errSignupDisabled: "Les inscriptions sont temporairement désactivées.",
+      errSamePassword: "Le nouveau mot de passe doit être différent de l'ancien.",
+      errLinkExpired: "Ce lien a expiré ou a déjà été utilisé. Demandez-en un nouveau.",
+      errUserBanned: "Ce compte a été suspendu. Contactez le support.",
+    },
+
+    resetPasswordPage: {
+      title: "Nouveau mot de passe",
+      description: "Choisissez un nouveau mot de passe pour votre compte.",
+      checking: "Vérification du lien...",
+      newPassword: "Nouveau mot de passe",
+      confirmPassword: "Confirmer le mot de passe",
+      submit: "Enregistrer le mot de passe",
+      submitting: "Enregistrement...",
+      mismatch: "Les deux mots de passe ne correspondent pas.",
+      success: "Mot de passe modifié ! Redirection...",
+      invalidLink:
+        "Ce lien de réinitialisation est invalide ou a expiré. Demandez-en un nouveau depuis la fenêtre de connexion.",
+      backHome: "Retour à l'accueil",
     },
 
     puzzlesPage: {

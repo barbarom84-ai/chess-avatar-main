@@ -1563,6 +1563,58 @@ export const en = {
       signInError: "Sign-in failed",
       signUpError: "Sign-up failed",
       footer: "By signing in, you agree to save your profiles on Supabase",
+      accountExists:
+        "An account already exists with this email. Sign in or reset your password.",
+      accountPendingConfirmation:
+        "This email is already registered but not confirmed yet. Check your inbox (and spam folder), or resend the confirmation email.",
+      resendConfirmation: "Resend confirmation email",
+      resendSent: "Confirmation email sent again. Remember to check your spam folder.",
+      resendCooldown: "Resend in {seconds}s",
+      forgotPassword: "Forgot password?",
+      forgotTitle: "Reset password",
+      forgotDescription:
+        "Enter your email address and we'll send you a link to choose a new password.",
+      sendResetLink: "Send link",
+      sendingResetLink: "Sending...",
+      resetLinkSent:
+        "If an account exists for this email, a password reset email has just been sent.",
+      backToSignIn: "Back to sign in",
+      goToSignIn: "Sign in",
+      networkError:
+        "Unable to reach the server. Check your internet connection and try again.",
+      unknownError: "An unexpected error occurred. Please try again in a moment.",
+      errInvalidCredentials:
+        "Incorrect email or password. Check your credentials or reset your password.",
+      errEmailNotConfirmed:
+        "Your email isn't confirmed yet. Click the link we emailed you, or request a new one.",
+      errWeakPassword: "Password too weak: use at least 6 characters.",
+      errPasswordPwned:
+        "This password appeared in a known data breach. Please choose another one.",
+      errPasswordCharacters:
+        "Password must include lowercase, uppercase letters, digits and symbols.",
+      errInvalidEmail: "Invalid email address. Please check it is typed correctly.",
+      errEmailNotAuthorized: "This email address is not allowed to receive our emails.",
+      errRateLimit: "Too many attempts. Please wait a few minutes before trying again.",
+      errRateLimitSeconds: "Too many attempts. Try again in {seconds} seconds.",
+      errSignupDisabled: "Sign-ups are temporarily disabled.",
+      errSamePassword: "Your new password must be different from the old one.",
+      errLinkExpired: "This link has expired or was already used. Please request a new one.",
+      errUserBanned: "This account has been suspended. Please contact support.",
+    },
+
+    resetPasswordPage: {
+      title: "New password",
+      description: "Choose a new password for your account.",
+      checking: "Checking link...",
+      newPassword: "New password",
+      confirmPassword: "Confirm password",
+      submit: "Save password",
+      submitting: "Saving...",
+      mismatch: "The two passwords don't match.",
+      success: "Password updated! Redirecting...",
+      invalidLink:
+        "This reset link is invalid or has expired. Request a new one from the sign-in window.",
+      backHome: "Back to home",
     },
 
     puzzlesPage: {
