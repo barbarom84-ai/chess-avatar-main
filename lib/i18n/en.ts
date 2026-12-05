@@ -2946,6 +2946,26 @@ export const en = {
         tagline: "Analyze your games and build a bot that plays like you.",
         version: "Version",
         build: "Build",
+        buildDate: "Build date",
+        environment: "Environment",
+        envPreview: "Preview",
+        envDevelopment: "Development",
+        copyDiagnostics: "Copy tech info",
+        copied: "Technical info copied",
+        copyFailed: "Could not copy",
+        whatsNew: "What's new",
+        seeAll: "See all",
+        reportBug: "Report a bug",
+        links: {
+          guide: "Guide",
+          news: "What's new",
+          faq: "FAQ",
+          contact: "Contact",
+          terms: "Terms",
+          privacy: "Privacy",
+          refund: "Refunds",
+        },
+        copyright: "All rights reserved.",
       },
       settings: {
         menu: "Settings",
@@ -3297,7 +3317,99 @@ export const en = {
       sending: "Sending...",
       successMessage: "Message sent successfully! We'll get back to you shortly.",
       errorMessage: "Failed to send. Please try again or email us directly.",
-      directEmail: "Or email us directly:"
+      directEmail: "Or email us directly:",
+      bugTitle: "Report a bug",
+      bugSubtitle: "Describe the problem: the technical info below helps us reproduce it.",
+      bugTemplate: "What I was doing (steps):\n1. \n2. \n\nWhat I expected:\n\nWhat happened:\n\n--- Technical info ---\n"
+    },
+
+    // About page
+    aboutPage: {
+      title: "About Chess Avatar",
+      subtitle: "What's new, frequently asked questions and bug reports.",
+      tabs: {
+        news: "What's new",
+        faq: "FAQ",
+        bug: "Report a bug",
+      },
+      news: {
+        latest: "Latest version",
+        kinds: {
+          feature: "New",
+          improvement: "Improvement",
+          fix: "Fix",
+          knownIssue: "Known issue",
+        },
+        knownIssuesTitle: "Known issues",
+        knownIssuesEmpty: "No known issues right now. Found one? Please report it!",
+      },
+      faq: {
+        title: "Frequently asked questions",
+        items: [
+          {
+            q: "How do I create my avatar?",
+            a: "Enter your Lichess or Chess.com username on the Analyze page. Chess Avatar studies your public games (openings, style, typical mistakes) and builds a bot that plays like you.",
+            href: "/analyze",
+            link: "Analyze my profile",
+          },
+          {
+            q: "Which games are used?",
+            a: "Only your public games, fetched through the official Lichess and Chess.com APIs. We never ask for your password on those sites.",
+            href: "/privacy",
+            link: "Privacy policy",
+          },
+          {
+            q: "Can I use my avatar in Fritz, ChessBase or Arena?",
+            a: "Yes. The guide covers the one-click Fritz install (ChessAvatarSetup) and the UCI export for other programs.",
+            href: "/guide",
+            link: "Open the guide",
+          },
+          {
+            q: "Do I need an account?",
+            a: "Not for the basics. A free account unlocks cloud saves, online play and Ascension mode.",
+            href: "/profile",
+            link: "My account",
+          },
+          {
+            q: "What does Premium include?",
+            a: "A one-time payment, no subscription, for lifetime access: exclusive themes and piece sets, unlimited profiles, full game analysis and unlimited AI coach. 14-day money-back guarantee.",
+            href: "/refund",
+            link: "Refund policy",
+          },
+          {
+            q: "Which engine analyzes my games?",
+            a: "Stockfish, running directly in your browser (WebAssembly). Analysis stays fast and works even on a slow connection.",
+            href: "/review",
+            link: "Review a game",
+          },
+          {
+            q: "Where is my data stored?",
+            a: "On Supabase (PostgreSQL hosted in Europe), encrypted at rest and in transit. You can ask for deletion at any time.",
+            href: "/privacy",
+            link: "Your rights (GDPR)",
+          },
+          {
+            q: "Does the site work on mobile and in French?",
+            a: "Yes. The interface adapts to phones and tablets, and the language (English or French) can be changed in the menu settings.",
+            href: "/contact",
+            link: "Another question?",
+          },
+        ],
+      },
+      bug: {
+        title: "Report a bug",
+        intro: "Something odd, an error, a broken layout? Your report helps us fix it quickly.",
+        tipsTitle: "For a useful report",
+        tips: [
+          "Describe the steps to reproduce the problem.",
+          "Say what you expected and what actually happened.",
+          "Mention the page and, if possible, the game or position (PGN/FEN).",
+          "Include the technical info below (version, browser, screen).",
+        ],
+        diagnosticsTitle: "Technical info",
+        copy: "Copy",
+        cta: "Report through the contact form",
+      },
     },
 
     // Legal pages

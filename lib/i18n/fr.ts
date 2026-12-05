@@ -2955,6 +2955,26 @@ export const fr = {
         tagline: "Analysez vos parties et créez un bot qui joue comme vous.",
         version: "Version",
         build: "Build",
+        buildDate: "Date du build",
+        environment: "Environnement",
+        envPreview: "Préversion",
+        envDevelopment: "Développement",
+        copyDiagnostics: "Copier les infos",
+        copied: "Infos techniques copiées",
+        copyFailed: "Impossible de copier",
+        whatsNew: "Nouveautés",
+        seeAll: "Tout voir",
+        reportBug: "Signaler un bug",
+        links: {
+          guide: "Guide",
+          news: "Nouveautés",
+          faq: "FAQ",
+          contact: "Contact",
+          terms: "CGU",
+          privacy: "Confidentialité",
+          refund: "Remboursement",
+        },
+        copyright: "Tous droits réservés.",
       },
       settings: {
         menu: "Paramètres",
@@ -3311,7 +3331,99 @@ export const fr = {
       sending: "Envoi en cours...",
       successMessage: "Message envoyé avec succès ! Nous vous répondrons rapidement.",
       errorMessage: "Erreur lors de l'envoi. Réessayez ou contactez-nous par email.",
-      directEmail: "Ou écrivez-nous directement :"
+      directEmail: "Ou écrivez-nous directement :",
+      bugTitle: "Signaler un bug",
+      bugSubtitle: "Décrivez le problème : les infos techniques ci-dessous nous aident à le reproduire.",
+      bugTemplate: "Ce que je faisais (étapes) :\n1. \n2. \n\nCe qui était attendu :\n\nCe qui s'est passé :\n\n--- Infos techniques ---\n"
+    },
+
+    // About page
+    aboutPage: {
+      title: "À propos de Chess Avatar",
+      subtitle: "Nouveautés, questions fréquentes et signalement de bugs.",
+      tabs: {
+        news: "Nouveautés",
+        faq: "FAQ",
+        bug: "Signaler un bug",
+      },
+      news: {
+        latest: "Dernière version",
+        kinds: {
+          feature: "Nouveau",
+          improvement: "Amélioration",
+          fix: "Correction",
+          knownIssue: "Problème connu",
+        },
+        knownIssuesTitle: "Problèmes connus",
+        knownIssuesEmpty: "Aucun problème connu pour le moment. Vous en avez trouvé un ? Signalez-le !",
+      },
+      faq: {
+        title: "Questions fréquentes",
+        items: [
+          {
+            q: "Comment créer mon avatar ?",
+            a: "Entrez votre pseudo Lichess ou Chess.com sur la page Analyser. Chess Avatar étudie vos parties publiques (ouvertures, style, erreurs typiques) et génère un bot qui joue comme vous.",
+            href: "/analyze",
+            link: "Analyser mon profil",
+          },
+          {
+            q: "Quelles parties sont utilisées ?",
+            a: "Uniquement vos parties publiques, récupérées via les API officielles de Lichess et Chess.com. Aucun mot de passe de ces sites ne vous est demandé.",
+            href: "/privacy",
+            link: "Politique de confidentialité",
+          },
+          {
+            q: "Puis-je utiliser mon avatar dans Fritz, ChessBase ou Arena ?",
+            a: "Oui. Le guide explique l'installation en un clic pour Fritz (ChessAvatarSetup) et l'export UCI pour les autres logiciels.",
+            href: "/guide",
+            link: "Ouvrir le guide",
+          },
+          {
+            q: "Faut-il un compte ?",
+            a: "Non pour les fonctions de base. Un compte gratuit permet la sauvegarde dans le cloud, le jeu en ligne et le mode Ascension.",
+            href: "/profile",
+            link: "Mon compte",
+          },
+          {
+            q: "Que comprend l'offre Premium ?",
+            a: "Un paiement unique, sans abonnement, pour un accès à vie : thèmes et sets de pièces exclusifs, profils illimités, analyse complète des parties et coach IA illimité. Garantie satisfait ou remboursé de 14 jours.",
+            href: "/refund",
+            link: "Politique de remboursement",
+          },
+          {
+            q: "Quel moteur analyse mes parties ?",
+            a: "Stockfish, exécuté directement dans votre navigateur (WebAssembly). Les analyses restent rapides et fonctionnent même avec une connexion lente.",
+            href: "/review",
+            link: "Revoir une partie",
+          },
+          {
+            q: "Où sont stockées mes données ?",
+            a: "Sur Supabase (PostgreSQL hébergé en Europe), chiffrées au repos et en transit. Vous pouvez demander leur suppression à tout moment.",
+            href: "/privacy",
+            link: "Vos droits (RGPD)",
+          },
+          {
+            q: "Le site fonctionne-t-il sur mobile et en anglais ?",
+            a: "Oui. L'interface s'adapte aux téléphones et tablettes, et la langue (français ou anglais) se change dans les paramètres du menu.",
+            href: "/contact",
+            link: "Une autre question ?",
+          },
+        ],
+      },
+      bug: {
+        title: "Signaler un bug",
+        intro: "Un comportement étrange, une erreur, un affichage cassé ? Votre signalement nous aide à corriger rapidement.",
+        tipsTitle: "Pour un signalement utile",
+        tips: [
+          "Décrivez les étapes pour reproduire le problème.",
+          "Indiquez ce que vous attendiez et ce qui s'est réellement passé.",
+          "Précisez la page concernée et, si possible, la partie ou la position (PGN/FEN).",
+          "Joignez les infos techniques ci-dessous (version, navigateur, écran).",
+        ],
+        diagnosticsTitle: "Infos techniques",
+        copy: "Copier",
+        cta: "Signaler via le formulaire de contact",
+      },
     },
 
     // Legal pages

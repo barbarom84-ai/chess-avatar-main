@@ -8,6 +8,7 @@ import {
   BookOpen,
   Gamepad2,
   History,
+  Info,
   Puzzle,
   Star,
   Swords,
@@ -37,6 +38,7 @@ export const NAV_ANDROID_ICONS: Record<string, LucideIcon> = {
   "/avatars": Users,
   "/games": History,
   "/guide": BookMarked,
+  "/about": Info,
 };
 
 export function NavPieceIcon({

@@ -24,6 +24,9 @@ const CONTENT_SECURITY_POLICY = [
 const nextConfig: NextConfig = {
   /** Avoid inferring workspace root from a parent-folder package-lock.json (e.g. under the user profile). */
   outputFileTracingRoot: projectRoot,
+  env: {
+    NEXT_PUBLIC_BUILD_TIME: new Date().toISOString(),
+  },
   webpack(config) {
     config.module.rules.push({
       test: /\.pgn$/i,

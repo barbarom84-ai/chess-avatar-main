@@ -3,18 +3,28 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Mail, MessageSquare, Send, Loader2 } from "lucide-react";
+import { Bug, Mail, MessageSquare, Send, Loader2 } from "lucide-react";
 import { useLanguage } from "@/lib/language-context";
-import { useState } from "react";
+import { getDiagnostics } from "@/lib/app-version";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 
-export default function ContactPage() {
-  const { t } = useLanguage();
+function ContactContent() {
+  const { t, lang } = useLanguage();
+  const isBugReport = useSearchParams().get("topic") === "bug";
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
   const [website, setWebsite] = useState("");
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!isBugReport) return;
+    setMessage((current) =>
+      current ? current : `${t.contact.bugTemplate}${getDiagnostics(lang)}`
+    );
+  }, [isBugReport, lang, t.contact.bugTemplate]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -40,15 +50,21 @@ export default function ContactPage() {
     }
   };
 
+  const TitleIcon = isBugReport ? Bug : MessageSquare;
+
   return (
     <main className="min-h-screen theme-gradient theme-text-primary p-8 flex flex-col items-center">
       <div className="max-w-2xl w-full space-y-8">
         <div className="text-center space-y-4">
           <div className="flex items-center justify-center gap-3 mb-4">
-            <MessageSquare className="h-12 w-12 text-cyan-400" />
-            <h1 className="text-4xl font-bold neon-cyan">{t.contact.title}</h1>
+            <TitleIcon className="h-12 w-12 text-cyan-400" />
+            <h1 className="text-4xl font-bold neon-cyan">
+              {isBugReport ? t.contact.bugTitle : t.contact.title}
+            </h1>
           </div>
-          <p className="text-cyan-400/70">{t.contact.subtitle}</p>
+          <p className="text-cyan-400/70">
+            {isBugReport ? t.contact.bugSubtitle : t.contact.subtitle}
+          </p>
         </div>
 
         <Card className="bg-slate-900/80 border-slate-700">
@@ -103,7 +119,7 @@ export default function ContactPage() {
                   onChange={(e) => setMessage(e.target.value)}
                   required
                   maxLength={5000}
-                  rows={5}
+                  rows={isBugReport ? 12 : 5}
                   className="w-full rounded-md bg-slate-950 border border-slate-700 text-slate-100 p-3 text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500"
                   placeholder={t.contact.messagePlaceholder}
                 />
@@ -127,5 +143,13 @@ export default function ContactPage() {
         </Card>
       </div>
     </main>
+  );
+}
+
+export default function ContactPage() {
+  return (
+    <Suspense fallback={null}>
+      <ContactContent />
+    </Suspense>
   );
 }
