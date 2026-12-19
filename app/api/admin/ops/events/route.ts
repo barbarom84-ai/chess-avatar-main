@@ -4,6 +4,7 @@ import { getAuthedUserFromRequest } from "@/lib/supabase-auth-request";
 import { createServiceSupabase } from "@/lib/supabase-service";
 import { isAppAdmin } from "@/lib/admin-access";
 import { fetchAccountSummariesByUserIds } from "@/lib/account-server";
+import { guestDisplayName } from "@/lib/pvp-display-name";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
@@ -55,8 +56,12 @@ export async function GET(request: NextRequest) {
   const summaries = await fetchAccountSummariesByUserIds(sb, userIds);
   const userSummaries: Record<string, { displayName: string; avatarUrl: string | null }> =
     {};
-  for (const [id, summary] of summaries) {
-    userSummaries[id] = { ...summary, displayName: summary.displayName ?? "Player" };
+  for (const id of userIds) {
+    const summary = summaries.get(id);
+    userSummaries[id] = {
+      displayName: summary?.displayName ?? guestDisplayName(id),
+      avatarUrl: summary?.avatarUrl ?? null,
+    };
   }
 
   return NextResponse.json({ events, userSummaries });

@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useSuperUser } from "@/hooks/useSuperUser";
 import { accountProfileInitials } from "@/lib/account-profile";
+import { guestDisplayName } from "@/lib/pvp-display-name";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import type { PvpGameRow } from "@/lib/pvp-chess";
 import {
@@ -344,9 +345,9 @@ export default function AdminOpsPage() {
                         </Link>
                       </div>
                       <p className="text-slate-400 truncate text-xs">
-                        {g.white_display_name ?? g.white_user_id?.slice(0, 8) ?? "—"}
+                        {opsPvpPlayerLabel(g.white_display_name, g.white_user_id)}
                         {g.black_display_name || g.black_user_id
-                          ? ` vs ${g.black_display_name ?? g.black_user_id?.slice(0, 8)}`
+                          ? ` vs ${opsPvpPlayerLabel(g.black_display_name, g.black_user_id)}`
                           : " · en attente"}
                       </p>
                     </div>
@@ -489,6 +490,16 @@ export default function AdminOpsPage() {
   );
 }
 
+function opsPvpPlayerLabel(
+  displayName: string | null | undefined,
+  userId: string | null | undefined
+): string {
+  const trimmed = displayName?.trim();
+  if (trimmed && trimmed !== "Player") return trimmed;
+  if (userId) return guestDisplayName(userId);
+  return trimmed || "—";
+}
+
 function OpsUserCell({
   userId,
   summaries,
@@ -503,7 +514,7 @@ function OpsUserCell({
         className="font-mono text-xs text-slate-500 truncate max-w-[140px]"
         title={userId}
       >
-        {userId.slice(0, 8)}…
+        {guestDisplayName(userId)}
       </span>
     );
   }
