@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { createHash } from "node:crypto";
-import OpenAI from "openai";
-
 import { rateLimit } from "@/lib/rate-limit";
+import {
+  CoachCompletionError,
+  createCoachCompletion,
+  getCoachModel,
+} from "@/lib/openai-coach";
 import { hasActivePremiumAccess } from "@/lib/subscription-access";
 import { type CoachToneId, isCoachToneId } from "@/lib/coach-tone";
 import {
@@ -21,7 +24,6 @@ import {
 
 export const runtime = "nodejs";
 
-const MODEL = "gpt-4o-mini";
 /** Free users get this many non-cache-hit explanations per UTC day. */
 const FREE_DAILY_QUOTA = 10;
 /** Hard cap on the response length (the LLM answer is short by design). */
@@ -97,7 +99,7 @@ function buildCacheKey(
   const cplBucket = Math.min(20, Math.floor(req.cpl / 50));
   const tone = req.coachTone ?? "pedagogical";
   const payload = [
-    MODEL,
+    getCoachModel(),
     lang,
     tone,
     req.fenBefore,
@@ -308,30 +310,28 @@ export async function POST(req: NextRequest) {
   // 7) Call OpenAI.
   const { system, user: userPrompt } = buildPrompt(explainReq);
   let explanation: string;
+  let model: string;
   let promptTokens = 0;
   let completionTokens = 0;
   try {
-    const openai = new OpenAI({ apiKey: openaiKey });
-    const completion = await openai.chat.completions.create({
-      model: MODEL,
-      messages: [
-        { role: "system", content: system },
-        { role: "user", content: userPrompt },
-      ],
+    const completion = await createCoachCompletion({
+      apiKey: openaiKey,
+      system,
+      messages: [{ role: "user", content: userPrompt }],
+      maxOutputTokens: MAX_OUTPUT_TOKENS,
       temperature: 0.4,
-      max_tokens: MAX_OUTPUT_TOKENS,
     });
-    const choice = completion.choices?.[0]?.message?.content;
-    if (typeof choice !== "string" || choice.trim().length === 0) {
-      await refundReservation();
-      return errorResponse("OPENAI_ERROR", 502, { detail: "EMPTY_COMPLETION" });
-    }
-    explanation = polish(choice.trim());
-    promptTokens = completion.usage?.prompt_tokens ?? 0;
-    completionTokens = completion.usage?.completion_tokens ?? 0;
+    explanation = polish(completion.text);
+    model = completion.model;
+    promptTokens = completion.promptTokens;
+    completionTokens = completion.completionTokens;
   } catch (err) {
     const detail =
-      err instanceof Error ? `${err.name}: ${err.message}`.slice(0, 200) : "UNKNOWN";
+      err instanceof CoachCompletionError
+        ? err.detail
+        : err instanceof Error
+          ? `${err.name}: ${err.message}`.slice(0, 200)
+          : "UNKNOWN";
     console.error("OpenAI error:", err);
     await refundReservation();
     return errorResponse("OPENAI_ERROR", 502, { detail });
@@ -343,7 +343,7 @@ export async function POST(req: NextRequest) {
     .insert({
       cache_key: cacheKey,
       explanation,
-      model: MODEL,
+      model,
       prompt_tokens: promptTokens,
       completion_tokens: completionTokens,
     })

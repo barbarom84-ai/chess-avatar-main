@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import OpenAI from "openai";
 import { z } from "zod";
+import { createCoachCompletion, type CoachMessage } from "@/lib/openai-coach";
 import { createAnonSupabase, createServiceSupabase } from "@/lib/supabase-service";
 import { rateLimit } from "@/lib/rate-limit";
 import { hasActivePremiumAccess } from "@/lib/subscription-access";
@@ -18,7 +18,6 @@ import { refundCoachQuota, reserveCoachQuota } from "@/lib/coach-quota";
 import type { CoachChatResponse } from "@/lib/api-contract";
 export const runtime = "nodejs";
 
-const MODEL = "gpt-4o-mini";
 const FREE_DAILY_QUOTA = PARITY.coach.freeDailyQuota;
 const MAX_BODY_BYTES = 48_000;
 
@@ -113,7 +112,6 @@ export async function POST(req: NextRequest) {
     remaining = Math.max(0, FREE_DAILY_QUOTA - reservation.count);
   }
 
-  const openai = new OpenAI({ apiKey: openaiKey });
   const review = hydrateReviewChatContext(body.review);
   const promptBody = { ...body, review };
   const system = buildSystemPrompt(promptBody);
@@ -134,8 +132,7 @@ export async function POST(req: NextRequest) {
     prior[prior.length - 1]?.content === trimmed
       ? prior.slice(0, -1)
       : prior;
-  const messages: OpenAI.Chat.ChatCompletionMessageParam[] = [
-    { role: "system", content: system },
+  const messages: CoachMessage[] = [
     ...history.map((h) => ({
       role: h.role,
       content: h.content,
@@ -144,14 +141,15 @@ export async function POST(req: NextRequest) {
   ];
 
   try {
-    const completion = await openai.chat.completions.create({
-      model: MODEL,
+    const completion = await createCoachCompletion({
+      apiKey: openaiKey,
+      system,
       messages,
-      max_tokens: isReview ? 220 : 180,
+      maxOutputTokens: isReview ? 220 : 180,
       temperature: isReview ? 0.25 : 0.85,
     });
 
-    const raw = completion.choices[0]?.message?.content?.trim() ?? "";
+    const raw = completion.text;
     const reply =
       body.lang === "fr"
         ? localizeFrenchCoachText(raw, [
